@@ -1,0 +1,1255 @@
+/* email-unclip | 100% Client-Side HTML Email Weight Hierarchy & Negative-Space Stripper
+ * Zero backend, zero uploads, zero external dependencies.
+ */
+(function () {
+  "use strict";
+
+  const GMAIL_CLIP_BYTES = 104448; // 102 KB exact (102 * 1024)
+  const WARN_BYTES = 94208; // 92 KB caution zone
+
+  const ESP_ATTR_PATTERNS = [
+    /^esd-/i,
+    /^data-hs-/i,
+    /^data-testid$/i,
+    /^data-mce-/i,
+    /^data-click-track/i,
+    /^data-section-name$/i,
+    /^contenteditable$/i,
+  ];
+
+  const state = {
+    rawHtml: "",
+    analysis: null,
+    toggles: {
+      stripComments: false,
+      stripWhitespace: false,
+      stripEspAttrs: false,
+      pruneUnusedCss: false,
+      stripMsoComments: false,
+      collapseAllSpacers: false,
+      tightenPadding: false,
+      replaceBase64: false,
+    },
+    excludedSpacers: new Set(),
+    excludedSections: new Set(),
+    highlightNegativeSpace: true,
+    viewport: "desktop",
+    lastSlimHtml: "",
+    lastResult: null,
+  };
+
+  const els = {
+    statOriginal: document.getElementById("stat-original"),
+    statCurrent: document.getElementById("stat-current"),
+    statSaved: document.getElementById("stat-saved"),
+    clipPill: document.getElementById("clip-status-pill"),
+    contentPill: document.getElementById("content-integrity-pill"),
+    gaugeFill: document.getElementById("gauge-fill"),
+    gaugeCutoff: document.getElementById("gauge-cutoff"),
+    unsubStatus: document.getElementById("unsub-status-text"),
+    byteExact: document.getElementById("byte-exact-text"),
+    compBar: document.getElementById("composition-bar"),
+    compLegend: document.getElementById("composition-legend"),
+    layerCodeKb: document.getElementById("layer-code-kb"),
+    layerSpaceKb: document.getElementById("layer-space-kb"),
+    layerBase64Kb: document.getElementById("layer-base64-kb"),
+    layerSectionsCount: document.getElementById("layer-sections-count"),
+    codeFatList: document.getElementById("code-fat-list"),
+    negSpaceToggles: document.getElementById("neg-space-toggles"),
+    spacerItemsHead: document.getElementById("spacer-items-head"),
+    spacerCountBadge: document.getElementById("spacer-count-badge"),
+    spacerItemsList: document.getElementById("spacer-items-list"),
+    base64Card: document.getElementById("base64-card"),
+    base64List: document.getElementById("base64-list"),
+    sectionsList: document.getElementById("sections-list"),
+    aiSummaryText: document.getElementById("ai-summary-text"),
+    previewClipBanner: document.getElementById("preview-clip-banner"),
+    previewClipDetail: document.getElementById("preview-clip-detail"),
+    previewFrame: document.getElementById("email-preview-frame"),
+    toggleHighlightSpace: document.getElementById("toggle-highlight-space"),
+    viewDesktop: document.getElementById("view-desktop"),
+    viewMobile: document.getElementById("view-mobile"),
+    dropZone: document.getElementById("drop-zone"),
+    fileInput: document.getElementById("file-input"),
+    pasteModal: document.getElementById("paste-modal"),
+    pasteTextarea: document.getElementById("paste-textarea"),
+    toast: document.getElementById("toast"),
+  };
+
+  let toastTimer = null;
+
+  function byteSize(str) {
+    return new Blob([str || ""]).size;
+  }
+
+  function fmtKb(bytes) {
+    return (bytes / 1024).toFixed(1) + " KB";
+  }
+
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add("is-visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove("is-visible"), 2400);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /* ---------- Core DOM Parsing & Heuristics ---------- */
+
+  function parseHtmlDoc(html) {
+    const parser = new DOMParser();
+    return parser.parseFromString(html, "text/html");
+  }
+
+  function serializeDoc(doc, originalRaw) {
+    const hasDoctype = /^\s*<!doctype/i.test(originalRaw);
+    const prefix = hasDoctype ? "<!DOCTYPE html>\n" : "";
+    return prefix + doc.documentElement.outerHTML;
+  }
+
+  function extractVisibleWords(doc) {
+    const clone = doc.body ? doc.body.cloneNode(true) : null;
+    if (!clone) return [];
+    clone.querySelectorAll("style, script, noscript").forEach((n) => n.remove());
+    // Strip hidden preheader blocks
+    clone.querySelectorAll("*").forEach((el) => {
+      const style = (el.getAttribute("style") || "").toLowerCase().replace(/\s+/g, "");
+      if (
+        style.includes("display:none") ||
+        style.includes("max-height:0") ||
+        style.includes("font-size:0") ||
+        style.includes("opacity:0")
+      ) {
+        el.remove();
+      }
+    });
+    const text = (clone.textContent || "")
+      .replace(/\u00a0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return text ? text.split(" ") : [];
+  }
+
+  function getAiSummaryPreview(doc) {
+    const words = extractVisibleWords(doc);
+    if (!words.length) {
+      return "Warning: No readable live text found (likely an image-only email). AI summaries may fail or pull footer text.";
+    }
+    const snippet = words.slice(0, 20).join(" ");
+    return words.length > 20 ? snippet + "..." : snippet;
+  }
+
+  function parsePx(val) {
+    if (!val) return 0;
+    const m = String(val).match(/(\d+(?:\.\d+)?)\s*(?:px)?/i);
+    return m ? Math.round(parseFloat(m[1])) : 0;
+  }
+
+  function estimateSpacerHeight(el) {
+    let maxH = 0;
+    const candidates = [el, ...el.querySelectorAll("td, tr, p, div, img")];
+    candidates.forEach((node) => {
+      const attrH = parsePx(node.getAttribute("height"));
+      if (attrH > maxH) maxH = attrH;
+      const st = node.getAttribute("style") || "";
+      const hMatch = st.match(/(?:^|;)\s*height\s*:\s*([^;]+)/i);
+      const lhMatch = st.match(/(?:^|;)\s*line-height\s*:\s*([^;]+)/i);
+      const ptMatch = st.match(/padding-top\s*:\s*([^;]+)/i);
+      const pbMatch = st.match(/padding-bottom\s*:\s*([^;]+)/i);
+      const padSum = (ptMatch ? parsePx(ptMatch[1]) : 0) + (pbMatch ? parsePx(pbMatch[1]) : 0);
+      const localMax = Math.max(
+        hMatch ? parsePx(hMatch[1]) : 0,
+        lhMatch ? parsePx(lhMatch[1]) : 0,
+        padSum
+      );
+      if (localMax > maxH) maxH = localMax;
+    });
+    return maxH || 16;
+  }
+
+  function isRealImage(img) {
+    const w = parsePx(img.getAttribute("width"));
+    const h = parsePx(img.getAttribute("height"));
+    const src = (img.getAttribute("src") || "").toLowerCase();
+    if (src.includes("spacer") || src.includes("transparent") || (w > 0 && w <= 2) || (h > 0 && h <= 2)) {
+      return false;
+    }
+    return true;
+  }
+
+  function isEmptySpacerElement(el) {
+    const tag = el.tagName;
+    if (!["TABLE", "TR", "P", "DIV"].includes(tag)) return false;
+    // Skip hidden preheaders
+    const st = (el.getAttribute("style") || "").toLowerCase().replace(/\s+/g, "");
+    if (st.includes("display:none") || st.includes("max-height:0")) return false;
+
+    const text = (el.textContent || "").replace(/[\s\u00a0\u200c\u200b\ufeff]+/g, "");
+    if (text.length > 0) return false;
+
+    const imgs = [...el.querySelectorAll("img")];
+    if (imgs.some(isRealImage)) return false;
+
+    if (el.querySelector("a, button, input, hr")) return false;
+    const h = estimateSpacerHeight(el);
+    return h >= 8;
+  }
+
+  function findPrimarySectionContainer(doc) {
+    let curr = doc.body;
+    if (!curr) return null;
+
+    for (let depth = 0; depth < 8; depth++) {
+      const meaningfulChildren = [...curr.children].filter((child) => {
+        if (["SCRIPT", "STYLE", "NOSCRIPT"].includes(child.tagName)) return false;
+        const st = (child.getAttribute("style") || "").toLowerCase().replace(/\s+/g, "");
+        if (st.includes("display:none") || st.includes("max-height:0")) return false;
+        return true;
+      });
+
+      if (meaningfulChildren.length === 1) {
+        const only = meaningfulChildren[0];
+        if (only.tagName === "TABLE") {
+          const tbody = only.querySelector(":scope > tbody") || only;
+          const rows = [...tbody.children].filter((r) => r.tagName === "TR");
+          if (rows.length === 1) {
+            const cells = [...rows[0].children].filter((c) => c.tagName === "TD" || c.tagName === "TH");
+            if (cells.length === 1) {
+              curr = cells[0];
+              continue;
+            }
+          }
+          return tbody;
+        }
+        if (["CENTER", "DIV", "MAIN", "SECTION"].includes(only.tagName)) {
+          curr = only;
+          continue;
+        }
+      }
+      break;
+    }
+    return curr;
+  }
+
+  function inferSectionLabel(el, idx) {
+    const explicit = el.getAttribute("data-section-name");
+    if (explicit) return explicit;
+
+    const textAll = (el.textContent || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+    if (/unsubscribe|manage preferences|opted in/i.test(textAll) && textAll.length < 280) {
+      return "Footer & Unsubscribe";
+    }
+    const heading = el.querySelector("h1, h2, h3");
+    if (heading && heading.textContent.trim()) {
+      const h = heading.textContent.trim().replace(/\s+/g, " ");
+      return h.length > 36 ? h.slice(0, 35) + "..." : h;
+    }
+    if (textAll) {
+      const words = textAll.split(" ").slice(0, 5).join(" ");
+      return words.length > 36 ? words.slice(0, 35) + "..." : words;
+    }
+    const img = el.querySelector("img[alt]");
+    if (img && img.getAttribute("alt").trim()) {
+      return "Image: " + img.getAttribute("alt").trim().slice(0, 28);
+    }
+    return "Content Block " + (idx + 1);
+  }
+
+  /* ---------- Safe CSS Pruner ---------- */
+
+  const PRESERVE_SELECTOR_RE =
+    /(ExternalClass|ReadMsgBody|yshortcuts|apple|ogsc|ogsb|mso|hover|focus|active|visited|before|after|media|webkit|moz|\[data-)/i;
+
+  function pruneUnusedStyleContent(cssText, doc) {
+    let removedRules = 0;
+    let savedBytes = 0;
+
+    // Split top-level blocks while preserving @media / @font-face / @keyframes intact
+    const output = [];
+    let i = 0;
+    const len = cssText.length;
+
+    while (i < len) {
+      // Preserve whitespace
+      const wsStart = i;
+      while (i < len && /\s/.test(cssText[i])) i++;
+      if (i >= len) break;
+
+      // Preserve CSS comments
+      if (cssText[i] === "/" && cssText[i + 1] === "*") {
+        const end = cssText.indexOf("*/", i + 2);
+        const close = end === -1 ? len : end + 2;
+        output.push(cssText.slice(wsStart, close));
+        i = close;
+        continue;
+      }
+
+      // Preserve @-rules (@media, @font-face, @keyframes, @import)
+      if (cssText[i] === "@") {
+        const braceIdx = cssText.indexOf("{", i);
+        const semiIdx = cssText.indexOf(";", i);
+        if (semiIdx !== -1 && (braceIdx === -1 || semiIdx < braceIdx)) {
+          output.push(cssText.slice(wsStart, semiIdx + 1));
+          i = semiIdx + 1;
+          continue;
+        }
+        if (braceIdx !== -1) {
+          let depth = 1;
+          let j = braceIdx + 1;
+          while (j < len && depth > 0) {
+            if (cssText[j] === "{") depth++;
+            else if (cssText[j] === "}") depth--;
+            j++;
+          }
+          output.push(cssText.slice(wsStart, j));
+          i = j;
+          continue;
+        }
+      }
+
+      // Regular selector { body } rule
+      const openBrace = cssText.indexOf("{", i);
+      if (openBrace === -1) {
+        output.push(cssText.slice(wsStart));
+        break;
+      }
+      const closeBrace = cssText.indexOf("}", openBrace + 1);
+      if (closeBrace === -1) {
+        output.push(cssText.slice(wsStart));
+        break;
+      }
+
+      const fullRule = cssText.slice(wsStart, closeBrace + 1);
+      const selectorRaw = cssText.slice(i, openBrace).trim();
+      const bodyRaw = cssText.slice(openBrace, closeBrace + 1);
+
+      const selectors = selectorRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const keptSelectors = selectors.filter((sel) => {
+        if (PRESERVE_SELECTOR_RE.test(sel)) return true;
+        if (/^(html|body|\*|table|td|tr|th|img|a|p|h1|h2|h3|h4|div|span)$/i.test(sel)) return true;
+        try {
+          return Boolean(doc.querySelector(sel));
+        } catch (_) {
+          // Keep any selector that DOM querySelector does not understand
+          return true;
+        }
+      });
+
+      if (keptSelectors.length === 0) {
+        removedRules++;
+        savedBytes += byteSize(fullRule);
+      } else if (keptSelectors.length === selectors.length) {
+        output.push(fullRule);
+      } else {
+        const rebuilt = "\n    " + keptSelectors.join(", ") + " " + bodyRaw;
+        savedBytes += Math.max(0, byteSize(fullRule) - byteSize(rebuilt));
+        output.push(rebuilt);
+      }
+
+      i = closeBrace + 1;
+    }
+
+    return { css: output.join(""), removedRules, savedBytes };
+  }
+
+  /* ---------- Full Email Analysis (Hierarchy & Diagnostics) ---------- */
+
+  function analyzeEmail(rawHtml) {
+    const originalBytes = byteSize(rawHtml);
+    const doc = parseHtmlDoc(rawHtml);
+    const originalWords = extractVisibleWords(doc).length;
+
+    // 1. Tag structural sections and negative-space blocks with deterministic IDs
+    const container = findPrimarySectionContainer(doc);
+    const sections = [];
+    const spacers = [];
+    const taggedSpacers = new Set();
+
+    let secIndex = 0;
+    let spIndex = 0;
+
+    if (container) {
+      const directBlocks = [...container.children].filter((el) => {
+        if (["SCRIPT", "STYLE", "NOSCRIPT"].includes(el.tagName)) return false;
+        const st = (el.getAttribute("style") || "").toLowerCase().replace(/\s+/g, "");
+        if (st.includes("display:none") || st.includes("max-height:0")) return false;
+        return true;
+      });
+
+      directBlocks.forEach((el) => {
+        if (isEmptySpacerElement(el)) {
+          const id = "sp-" + spIndex++;
+          taggedSpacers.add(el);
+          spacers.push({
+            id,
+            label: "Empty spacer row (" + estimateSpacerHeight(el) + "px)",
+            heightPx: estimateSpacerHeight(el),
+            bytes: byteSize(el.outerHTML),
+            location: "Top-level gap",
+          });
+        } else {
+          const id = "sec-" + secIndex++;
+          const secBytes = byteSize(el.outerHTML);
+          const words = extractVisibleWords({ body: el }).length;
+          const label = inferSectionLabel(el, sections.length);
+          sections.push({
+            id,
+            label,
+            bytes: secBytes,
+            words,
+            pct: originalBytes ? Math.round((secBytes / originalBytes) * 1000) / 10 : 0,
+          });
+
+          // Also scan inside each section for nested empty spacer tables or <p>&nbsp;</p>
+          el.querySelectorAll("table, p").forEach((nested) => {
+            if (taggedSpacers.has(nested)) return;
+            // Skip if ancestor already marked as spacer
+            if ([...taggedSpacers].some((sp) => sp.contains(nested))) return;
+            if (isEmptySpacerElement(nested)) {
+              const sid = "sp-" + spIndex++;
+              taggedSpacers.add(nested);
+              const h = estimateSpacerHeight(nested);
+              spacers.push({
+                id: sid,
+                label:
+                  (nested.tagName === "P" ? "Empty paragraph gap" : "Nested spacer table") +
+                  " (" +
+                  h +
+                  "px)",
+                heightPx: h,
+                bytes: byteSize(nested.outerHTML),
+                location: "Inside " + label,
+              });
+            }
+          });
+        }
+      });
+    }
+
+    // Sort sections heaviest -> lightest, spacers largest height/bytes -> smallest
+    sections.sort((a, b) => b.bytes - a.bytes);
+    spacers.sort((a, b) => b.bytes - a.bytes || b.heightPx - a.heightPx);
+
+    // 2. Measure exact individual savings for each Layer 1 & Layer 2 toggle
+    const base64Matches = rawHtml.match(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/g) || [];
+    const base64Bytes = base64Matches.reduce((sum, m) => sum + byteSize(m), 0);
+
+    const savings = {
+      stripComments: originalBytes - byteSize(applyTransformations(rawHtml, { stripComments: true }).html),
+      stripWhitespace: originalBytes - byteSize(applyTransformations(rawHtml, { stripWhitespace: true }).html),
+      stripEspAttrs: originalBytes - byteSize(applyTransformations(rawHtml, { stripEspAttrs: true }).html),
+      pruneUnusedCss: originalBytes - byteSize(applyTransformations(rawHtml, { pruneUnusedCss: true }).html),
+      stripMsoComments: originalBytes - byteSize(applyTransformations(rawHtml, { stripMsoComments: true }).html),
+      collapseAllSpacers: originalBytes - byteSize(applyTransformations(rawHtml, { collapseAllSpacers: true }).html),
+      tightenPadding: originalBytes - byteSize(applyTransformations(rawHtml, { tightenPadding: true }).html),
+      replaceBase64: originalBytes - byteSize(applyTransformations(rawHtml, { replaceBase64: true }).html),
+    };
+
+    const totalSpacerHeight = spacers.reduce((s, x) => s + x.heightPx, 0);
+    const totalSpacerBytes = spacers.reduce((s, x) => s + x.bytes, 0);
+
+    return {
+      originalBytes,
+      originalWords,
+      sections,
+      spacers,
+      totalSpacerHeight,
+      totalSpacerBytes,
+      base64Count: base64Matches.length,
+      base64Bytes,
+      savings,
+    };
+  }
+
+  /* ---------- Deterministic Transformation Pipeline ---------- */
+
+  function assignDeterministicIds(doc) {
+    const container = findPrimarySectionContainer(doc);
+    let secIndex = 0;
+    let spIndex = 0;
+    const taggedSpacers = new Set();
+
+    if (!container) return;
+    const directBlocks = [...container.children].filter((el) => {
+      if (["SCRIPT", "STYLE", "NOSCRIPT"].includes(el.tagName)) return false;
+      const st = (el.getAttribute("style") || "").toLowerCase().replace(/\s+/g, "");
+      if (st.includes("display:none") || st.includes("max-height:0")) return false;
+      return true;
+    });
+
+    directBlocks.forEach((el) => {
+      if (isEmptySpacerElement(el)) {
+        el.setAttribute("data-eu-id", "sp-" + spIndex++);
+        el.setAttribute("data-eu-spacer", "1");
+        el.setAttribute("data-eu-spacer-label", "EMPTY SPACE · " + estimateSpacerHeight(el) + "px");
+        taggedSpacers.add(el);
+      } else {
+        el.setAttribute("data-eu-id", "sec-" + secIndex++);
+        el.querySelectorAll("table, p").forEach((nested) => {
+          if (taggedSpacers.has(nested)) return;
+          if ([...taggedSpacers].some((sp) => sp.contains(nested))) return;
+          if (isEmptySpacerElement(nested)) {
+            nested.setAttribute("data-eu-id", "sp-" + spIndex++);
+            nested.setAttribute("data-eu-spacer", "1");
+            nested.setAttribute("data-eu-spacer-label", "EMPTY SPACE · " + estimateSpacerHeight(nested) + "px");
+            taggedSpacers.add(nested);
+          }
+        });
+      }
+    });
+  }
+
+  function applyTransformations(rawHtml, opts, previewMode) {
+    const o = Object.assign(
+      {
+        stripComments: false,
+        stripWhitespace: false,
+        stripEspAttrs: false,
+        pruneUnusedCss: false,
+        stripMsoComments: false,
+        collapseAllSpacers: false,
+        tightenPadding: false,
+        replaceBase64: false,
+        excludedSpacers: new Set(),
+        excludedSections: new Set(),
+      },
+      opts || {}
+    );
+
+    const doc = parseHtmlDoc(rawHtml);
+    assignDeterministicIds(doc);
+
+    let removedSpacerCount = 0;
+    let removedSectionCount = 0;
+    let removedCssRules = 0;
+    let removedEspAttrs = 0;
+
+    // 1. Remove excluded content sections
+    if (o.excludedSections && o.excludedSections.size) {
+      o.excludedSections.forEach((id) => {
+        const node = doc.querySelector('[data-eu-id="' + id + '"]');
+        if (node) {
+          node.remove();
+          removedSectionCount++;
+        }
+      });
+    }
+
+    // 2. Collapse negative-space spacer blocks (global or individually checked)
+    doc.querySelectorAll('[data-eu-spacer="1"]').forEach((sp) => {
+      const id = sp.getAttribute("data-eu-id");
+      if (o.collapseAllSpacers || (o.excludedSpacers && o.excludedSpacers.has(id))) {
+        sp.remove();
+        removedSpacerCount++;
+      }
+    });
+
+    // 3. Tighten oversized vertical padding / heights (36px+ -> 16px)
+    if (o.tightenPadding) {
+      doc.querySelectorAll("[height], [style]").forEach((el) => {
+        const hAttr = parsePx(el.getAttribute("height"));
+        if (hAttr >= 36 && el.tagName !== "IMG") {
+          el.setAttribute("height", "16");
+        }
+        const st = el.getAttribute("style");
+        if (st) {
+          const updated = st
+            .replace(/(padding-top|padding-bottom)\s*:\s*(\d+)px/gi, (m, prop, px) =>
+              parseInt(px, 10) >= 36 ? prop + ":16px" : m
+            )
+            .replace(/(^|;)\s*(height|line-height)\s*:\s*(\d+)px/gi, (m, sep, prop, px) => {
+              if (el.getAttribute("data-eu-spacer") === "1" || el.closest('[data-eu-spacer="1"]')) {
+                return parseInt(px, 10) >= 36 ? sep + prop + ":16px" : m;
+              }
+              return m;
+            });
+          el.setAttribute("style", updated);
+        }
+      });
+    }
+
+    // 4. Prune unused CSS rules inside <style>
+    if (o.pruneUnusedCss) {
+      doc.querySelectorAll("style").forEach((styleEl) => {
+        const res = pruneUnusedStyleContent(styleEl.textContent || "", doc);
+        styleEl.textContent = res.css;
+        removedCssRules += res.removedRules;
+      });
+    }
+
+    // 5. Strip ESP editor metadata & empty class/style attributes
+    if (o.stripEspAttrs) {
+      doc.querySelectorAll("*").forEach((el) => {
+        [...el.attributes].forEach((attr) => {
+          if (ESP_ATTR_PATTERNS.some((re) => re.test(attr.name))) {
+            el.removeAttribute(attr.name);
+            removedEspAttrs++;
+          } else if ((attr.name === "class" || attr.name === "style") && attr.value.trim() === "") {
+            el.removeAttribute(attr.name);
+            removedEspAttrs++;
+          }
+        });
+      });
+    }
+
+    // Strip internal preview markers unless building the live preview iframe
+    if (!previewMode) {
+      doc.querySelectorAll("[data-eu-id], [data-eu-spacer], [data-eu-spacer-label]").forEach((el) => {
+        el.removeAttribute("data-eu-id");
+        el.removeAttribute("data-eu-spacer");
+        el.removeAttribute("data-eu-spacer-label");
+      });
+    }
+
+    let html = serializeDoc(doc, rawHtml);
+
+    // 6. Replace embedded base64 data:image blobs
+    if (o.replaceBase64) {
+      let b64Idx = 1;
+      html = html.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/g, () => {
+        return "https://your-cdn.com/hosted-email-asset-" + b64Idx++ + ".png";
+      });
+    }
+
+    // 7. Strip HTML comments (keep MSO conditionals unless explicitly toggled)
+    if (o.stripMsoComments) {
+      html = html.replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, "");
+    }
+    if (o.stripComments) {
+      html = html.replace(/<!--(?!\s*\[if|\s*<!\[endif)[\s\S]*?-->/gi, "");
+    }
+
+    // 8. Minify inter-tag whitespace & indentation
+    if (o.stripWhitespace) {
+      html = html
+        .replace(/\r\n/g, "\n")
+        .replace(/^[ \t]+/gm, "")
+        .replace(/>\s*\n\s*</g, "><")
+        .replace(/\n{2,}/g, "\n")
+        .trim();
+    }
+
+    const currentWords = extractVisibleWords(doc).length;
+    const aiSummary = getAiSummaryPreview(doc);
+
+    return {
+      html,
+      bytes: byteSize(html),
+      words: currentWords,
+      aiSummary,
+      stats: {
+        removedSpacerCount,
+        removedSectionCount,
+        removedCssRules,
+        removedEspAttrs,
+      },
+    };
+  }
+
+  /* ---------- Rendering UI ---------- */
+
+  function renderCodeFatControls(a) {
+    const items = [
+      {
+        key: "pruneUnusedCss",
+        title: "Prune unused CSS rules in <style>",
+        desc: "Drops dead ESP theme selectors while keeping @media and Outlook rules safe.",
+        bytes: a.savings.pruneUnusedCss,
+      },
+      {
+        key: "stripComments",
+        title: "Strip non-MSO HTML comments",
+        desc: "Removes builder debug comments while preserving <!--[if mso]> Outlook fallbacks.",
+        bytes: a.savings.stripComments,
+      },
+      {
+        key: "stripWhitespace",
+        title: "Minify indentation & line breaks",
+        desc: "Compresses empty formatting lines without altering a single visible character.",
+        bytes: a.savings.stripWhitespace,
+      },
+      {
+        key: "stripEspAttrs",
+        title: "Strip ESP builder metadata attributes",
+        desc: "Removes esd-*, data-hs-*, data-testid, and empty class/style attributes.",
+        bytes: a.savings.stripEspAttrs,
+      },
+      {
+        key: "stripMsoComments",
+        title: "Strip Outlook MSO comments (Optional)",
+        desc: "Caution: only toggle if you do not target legacy Desktop Outlook.",
+        bytes: a.savings.stripMsoComments,
+        caution: true,
+      },
+    ];
+
+    const safeTotal =
+      Math.max(0, a.savings.pruneUnusedCss) +
+      Math.max(0, a.savings.stripComments) +
+      Math.max(0, a.savings.stripWhitespace) +
+      Math.max(0, a.savings.stripEspAttrs);
+    els.layerCodeKb.textContent = fmtKb(safeTotal);
+
+    els.codeFatList.innerHTML = items
+      .map((item) => {
+        const checked = state.toggles[item.key];
+        const save = Math.max(0, item.bytes);
+        const tagClass = item.caution
+          ? "savings-tag is-caution"
+          : save > 0
+          ? "savings-tag"
+          : "savings-tag is-zero";
+        return (
+          `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
+          `<div class="toggle-left">` +
+          `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
+          `<div><span class="toggle-title">${item.title}</span><span class="toggle-desc">${item.desc}</span></div>` +
+          `</div>` +
+          `<span class="${tagClass}">${save > 0 ? "-" + fmtKb(save) : "0 KB"}</span>` +
+          `</label>`
+        );
+      })
+      .join("");
+  }
+
+  function renderNegativeSpaceControls(a) {
+    els.layerSpaceKb.textContent = fmtKb(a.totalSpacerBytes) + " · " + a.totalSpacerHeight + "px";
+
+    const negItems = [
+      {
+        key: "collapseAllSpacers",
+        title: "Remove all empty spacer tables & &nbsp; rows",
+        desc: `Removes ${a.spacers.length} empty gap blocks (${a.totalSpacerHeight}px of empty vertical scroll) with 0 content lost.`,
+        bytes: a.savings.collapseAllSpacers,
+      },
+      {
+        key: "tightenPadding",
+        title: "Tighten oversized negative space (36px+ -> 16px)",
+        desc: "Compacts tall empty spacer heights and large vertical padding while keeping breathing room.",
+        bytes: a.savings.tightenPadding,
+      },
+    ];
+
+    els.negSpaceToggles.innerHTML = negItems
+      .map((item) => {
+        const checked = state.toggles[item.key];
+        const save = Math.max(0, item.bytes);
+        return (
+          `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
+          `<div class="toggle-left">` +
+          `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
+          `<div><span class="toggle-title">${item.title}</span><span class="toggle-desc">${item.desc}</span></div>` +
+          `</div>` +
+          `<span class="savings-tag ${save > 0 ? "" : "is-zero"}">${save > 0 ? "-" + fmtKb(save) : "0 KB"}</span>` +
+          `</label>`
+        );
+      })
+      .join("");
+
+    if (a.spacers.length > 0) {
+      els.spacerItemsHead.hidden = false;
+      els.spacerCountBadge.textContent = a.spacers.length + " found";
+      const maxSpBytes = Math.max(1, a.spacers[0].bytes);
+      els.spacerItemsList.innerHTML = a.spacers
+        .map((sp) => {
+          const isRemoved = state.toggles.collapseAllSpacers || state.excludedSpacers.has(sp.id);
+          const pct = Math.max(8, Math.round((sp.bytes / maxSpBytes) * 100));
+          return (
+            `<div class="hier-item ${isRemoved ? "is-excluded" : ""}" data-hover-id="${sp.id}">` +
+            `<div class="hier-top">` +
+            `<label class="hier-left">` +
+            `<input type="checkbox" data-spacer-id="${sp.id}" ${isRemoved ? "" : "checked"} ${state.toggles.collapseAllSpacers ? "disabled" : ""}>` +
+            `<span class="hier-name">${escapeHtml(sp.label)}</span>` +
+            `</label>` +
+            `<span class="hier-meta">${fmtKb(sp.bytes)}</span>` +
+            `</div>` +
+            `<div class="hier-bar-track"><div class="hier-bar-fill is-spacer" style="width:${pct}%"></div></div>` +
+            `<div class="hier-sub"><span>${escapeHtml(sp.location)}</span><span>${isRemoved ? "Removed" : "Kept"}</span></div>` +
+            `</div>`
+          );
+        })
+        .join("");
+    } else {
+      els.spacerItemsHead.hidden = true;
+      els.spacerItemsList.innerHTML = "";
+    }
+  }
+
+  function renderBase64Controls(a) {
+    if (a.base64Count === 0) {
+      els.base64Card.hidden = true;
+      return;
+    }
+    els.base64Card.hidden = false;
+    els.layerBase64Kb.textContent = fmtKb(a.base64Bytes);
+    const checked = state.toggles.replaceBase64;
+    els.base64List.innerHTML =
+      `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
+      `<div class="toggle-left">` +
+      `<input type="checkbox" data-toggle-key="replaceBase64" ${checked ? "checked" : ""}>` +
+      `<div>` +
+      `<span class="toggle-title">Replace ${a.base64Count} inline Base64 image(s) with hosted URL placeholder</span>` +
+      `<span class="toggle-desc">Inline data:image strings bloat HTML massively and are blocked by Gmail/Outlook anyway. Host them on your CDN instead.</span>` +
+      `</div>` +
+      `</div>` +
+      `<span class="savings-tag">-${fmtKb(Math.max(0, a.savings.replaceBase64))}</span>` +
+      `</label>`;
+  }
+
+  function renderSectionHierarchy(a) {
+    els.layerSectionsCount.textContent = a.sections.length + " sections";
+    if (!a.sections.length) {
+      els.sectionsList.innerHTML = `<div class="hier-item"><span class="hier-name">No multi-section table layout detected.</span></div>`;
+      return;
+    }
+    const maxSecBytes = Math.max(1, a.sections[0].bytes);
+    els.sectionsList.innerHTML = a.sections
+      .map((sec, idx) => {
+        const isRemoved = state.excludedSections.has(sec.id);
+        const pctWidth = Math.max(6, Math.round((sec.bytes / maxSecBytes) * 100));
+        return (
+          `<div class="hier-item ${isRemoved ? "is-excluded" : ""}" data-hover-id="${sec.id}">` +
+          `<div class="hier-top">` +
+          `<label class="hier-left">` +
+          `<input type="checkbox" data-section-id="${sec.id}" ${isRemoved ? "" : "checked"}>` +
+          `<span class="hier-name">#${idx + 1} · ${escapeHtml(sec.label)}</span>` +
+          `</label>` +
+          `<span class="hier-meta">${fmtKb(sec.bytes)} (${sec.pct}%)</span>` +
+          `</div>` +
+          `<div class="hier-bar-track"><div class="hier-bar-fill" style="width:${pctWidth}%"></div></div>` +
+          `<div class="hier-sub"><span>${sec.words} visible words</span><span>${isRemoved ? "Hidden from export" : "Included"}</span></div>` +
+          `</div>`
+        );
+      })
+      .join("");
+  }
+
+  function buildPreviewHtml(rawPreviewHtml) {
+    const highlightCss = `
+<style id="__eu_preview_style__">
+  [data-eu-hover="1"] {
+    outline: 2.5px solid #228B22 !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 6px rgba(34, 139, 34, 0.16) !important;
+    transition: outline-color 120ms ease !important;
+  }
+  ${
+    state.highlightNegativeSpace
+      ? `
+  [data-eu-spacer="1"] {
+    position: relative !important;
+    outline: 1.5px dashed #C79F00 !important;
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(255, 211, 0, 0.24),
+      rgba(255, 211, 0, 0.24) 8px,
+      rgba(255, 211, 0, 0.10) 8px,
+      rgba(255, 211, 0, 0.10) 16px
+    ) !important;
+  }
+  [data-eu-spacer="1"] td {
+    background: transparent !important;
+  }
+  [data-eu-spacer="1"]::after {
+    content: attr(data-eu-spacer-label);
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #FFD300;
+    color: #1A2B1E;
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 2px 6px rgba(26, 43, 30, 0.14);
+  }`
+      : ""
+  }
+</style>
+<script>
+  window.addEventListener("message", function (e) {
+    if (!e.data || e.data.type !== "eu-highlight") return;
+    document.querySelectorAll("[data-eu-hover]").forEach(function (n) {
+      n.removeAttribute("data-eu-hover");
+    });
+    if (e.data.id) {
+      var target = document.querySelector('[data-eu-id="' + e.data.id + '"]');
+      if (target) {
+        target.setAttribute("data-eu-hover", "1");
+        if (e.data.scroll) {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+    }
+  });
+<\/script>`;
+
+    if (rawPreviewHtml.includes("</body>")) {
+      return rawPreviewHtml.replace("</body>", highlightCss + "\n</body>");
+    }
+    return rawPreviewHtml + highlightCss;
+  }
+
+  function updateMetricsAndPreview() {
+    const a = state.analysis;
+    if (!a) return;
+
+    const opts = Object.assign({}, state.toggles, {
+      excludedSpacers: state.excludedSpacers,
+      excludedSections: state.excludedSections,
+    });
+
+    const cleanResult = applyTransformations(state.rawHtml, opts, false);
+    const previewResult = applyTransformations(state.rawHtml, opts, true);
+
+    state.lastSlimHtml = cleanResult.html;
+    state.lastResult = cleanResult;
+
+    const orig = a.originalBytes;
+    const curr = cleanResult.bytes;
+    const saved = Math.max(0, orig - curr);
+    const savedPct = orig ? Math.round((saved / orig) * 100) : 0;
+
+    els.statOriginal.textContent = fmtKb(orig);
+    els.statCurrent.textContent = fmtKb(curr);
+    els.statSaved.textContent = "-" + fmtKb(saved) + " (" + savedPct + "%)";
+    els.byteExact.textContent = curr.toLocaleString() + " / " + GMAIL_CLIP_BYTES.toLocaleString() + " bytes";
+
+    // Clip status & gauge
+    const maxScale = Math.max(GMAIL_CLIP_BYTES * 1.35, orig * 1.05);
+    const fillPct = Math.min(100, (curr / maxScale) * 100);
+    const cutoffPct = Math.min(96, (GMAIL_CLIP_BYTES / maxScale) * 100);
+    els.gaugeFill.style.width = fillPct.toFixed(1) + "%";
+    els.gaugeCutoff.style.left = cutoffPct.toFixed(1) + "%";
+
+    els.gaugeFill.classList.remove("is-warn", "is-danger");
+    els.clipPill.classList.remove("is-safe", "is-warn", "is-danger");
+
+    const diffBytes = curr - GMAIL_CLIP_BYTES;
+    if (curr > GMAIL_CLIP_BYTES) {
+      els.gaugeFill.classList.add("is-danger");
+      els.clipPill.classList.add("is-danger");
+      els.clipPill.textContent = "Gmail Clips (+" + fmtKb(diffBytes) + " over)";
+      els.previewClipBanner.hidden = false;
+      els.previewClipDetail.textContent =
+        "Currently " + fmtKb(diffBytes) + " over the 102 KB limit. Toggle safe code fat or negative space on the left to unclip.";
+    } else if (curr >= WARN_BYTES) {
+      els.gaugeFill.classList.add("is-warn");
+      els.clipPill.classList.add("is-warn");
+      els.clipPill.textContent = "Close to Limit (" + fmtKb(Math.abs(diffBytes)) + " buffer)";
+      els.previewClipBanner.hidden = true;
+    } else {
+      els.clipPill.classList.add("is-safe");
+      els.clipPill.textContent = "Safe from Clipping (" + fmtKb(Math.abs(diffBytes)) + " under)";
+      els.previewClipBanner.hidden = true;
+    }
+
+    // Word integrity badge
+    const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
+    els.contentPill.textContent =
+      wordsRemoved === 0
+        ? "0 words of copy removed"
+        : wordsRemoved + " words hidden (" + cleanResult.stats.removedSectionCount + " section)";
+
+    // Unsubscribe clip-line placement check
+    const unsubMatch = cleanResult.html.toLowerCase().indexOf("unsubscribe");
+    if (unsubMatch === -1) {
+      els.unsubStatus.textContent = "No unsubscribe text detected in HTML";
+    } else {
+      const unsubByteOffset = byteSize(cleanResult.html.slice(0, unsubMatch));
+      if (curr > GMAIL_CLIP_BYTES && unsubByteOffset > GMAIL_CLIP_BYTES) {
+        els.unsubStatus.textContent =
+          "Risk: Unsubscribe link sits at " + fmtKb(unsubByteOffset) + " (hidden behind Gmail clip!)";
+      } else {
+        els.unsubStatus.textContent =
+          "Unsubscribe link sits safely at " + fmtKb(unsubByteOffset) + " (above 102 KB cutoff)";
+      }
+    }
+
+    // Proportional Composition Bar
+    const remainingCodeFat =
+      (state.toggles.pruneUnusedCss ? 0 : Math.max(0, a.savings.pruneUnusedCss)) +
+      (state.toggles.stripComments ? 0 : Math.max(0, a.savings.stripComments)) +
+      (state.toggles.stripWhitespace ? 0 : Math.max(0, a.savings.stripWhitespace)) +
+      (state.toggles.stripEspAttrs ? 0 : Math.max(0, a.savings.stripEspAttrs));
+
+    const remainingSpace = state.toggles.collapseAllSpacers
+      ? 0
+      : a.spacers
+          .filter((sp) => !state.excludedSpacers.has(sp.id))
+          .reduce((sum, sp) => sum + sp.bytes, 0);
+
+    const remainingBase64 = state.toggles.replaceBase64 ? 0 : a.base64Bytes;
+    const coreContent = Math.max(0, curr - remainingCodeFat - remainingSpace - remainingBase64);
+
+    const segments = [
+      { cls: "comp-content", label: "Core Content & Layout", bytes: coreContent },
+      { cls: "comp-code", label: "Invisible Code Fat", bytes: remainingCodeFat },
+      { cls: "comp-space", label: "Negative Space Markup", bytes: remainingSpace },
+      { cls: "comp-base64", label: "Embedded Base64", bytes: remainingBase64 },
+    ].filter((s) => s.bytes > 0);
+
+    const totalComp = segments.reduce((sum, s) => sum + s.bytes, 0) || 1;
+    els.compBar.innerHTML = segments
+      .map(
+        (s) =>
+          `<div class="comp-seg ${s.cls}" style="width:${((s.bytes / totalComp) * 100).toFixed(1)}%" title="${s.label}: ${fmtKb(s.bytes)}"></div>`
+      )
+      .join("");
+
+    els.compLegend.innerHTML = segments
+      .map(
+        (s) =>
+          `<span class="legend-item"><span class="legend-swatch ${s.cls}"></span>${s.label}: <strong>${fmtKb(s.bytes)}</strong></span>`
+      )
+      .join("");
+
+    // AI Inbox Summary
+    els.aiSummaryText.textContent = cleanResult.aiSummary;
+
+    // Live Preview iframe
+    els.previewFrame.srcdoc = buildPreviewHtml(previewResult.html);
+  }
+
+  function renderAll() {
+    const a = state.analysis;
+    if (!a) return;
+    renderCodeFatControls(a);
+    renderNegativeSpaceControls(a);
+    renderBase64Controls(a);
+    renderSectionHierarchy(a);
+    updateMetricsAndPreview();
+  }
+
+  function loadHtml(html, toastMessage) {
+    state.rawHtml = html;
+    state.toggles = {
+      stripComments: false,
+      stripWhitespace: false,
+      stripEspAttrs: false,
+      pruneUnusedCss: false,
+      stripMsoComments: false,
+      collapseAllSpacers: false,
+      tightenPadding: false,
+      replaceBase64: false,
+    };
+    state.excludedSpacers = new Set();
+    state.excludedSections = new Set();
+    state.analysis = analyzeEmail(html);
+    renderAll();
+    if (toastMessage) showToast(toastMessage);
+  }
+
+  /* ---------- Event Wiring ---------- */
+
+  document.addEventListener("change", (e) => {
+    const toggleKey = e.target.getAttribute("data-toggle-key");
+    if (toggleKey) {
+      state.toggles[toggleKey] = e.target.checked;
+      renderAll();
+      return;
+    }
+
+    const spacerId = e.target.getAttribute("data-spacer-id");
+    if (spacerId) {
+      if (e.target.checked) state.excludedSpacers.delete(spacerId);
+      else state.excludedSpacers.add(spacerId);
+      renderAll();
+      return;
+    }
+
+    const sectionId = e.target.getAttribute("data-section-id");
+    if (sectionId) {
+      if (e.target.checked) state.excludedSections.delete(sectionId);
+      else state.excludedSections.add(sectionId);
+      renderAll();
+    }
+  });
+
+  function postPreviewHighlight(id, scroll) {
+    if (!els.previewFrame.contentWindow) return;
+    els.previewFrame.contentWindow.postMessage({ type: "eu-highlight", id: id || "", scroll: Boolean(scroll) }, "*");
+  }
+
+  [els.sectionsList, els.spacerItemsList].forEach((listEl) => {
+    listEl.addEventListener("mouseover", (e) => {
+      const card = e.target.closest("[data-hover-id]");
+      if (card) postPreviewHighlight(card.getAttribute("data-hover-id"), false);
+    });
+    listEl.addEventListener("mouseout", (e) => {
+      if (!e.relatedTarget || !listEl.contains(e.relatedTarget)) {
+        postPreviewHighlight("", false);
+      }
+    });
+    listEl.addEventListener("click", (e) => {
+      if (e.target.tagName === "INPUT") return;
+      const card = e.target.closest("[data-hover-id]");
+      if (card) postPreviewHighlight(card.getAttribute("data-hover-id"), true);
+    });
+  });
+
+  document.getElementById("btn-safe-preset").addEventListener("click", () => {
+    state.toggles.pruneUnusedCss = true;
+    state.toggles.stripComments = true;
+    state.toggles.stripWhitespace = true;
+    state.toggles.stripEspAttrs = true;
+    state.toggles.collapseAllSpacers = true;
+    renderAll();
+    showToast("Applied safe bloat + negative-space diet (0 words removed)");
+  });
+
+  document.getElementById("btn-reset-toggles").addEventListener("click", () => {
+    loadHtml(state.rawHtml, "Reset all toggles");
+  });
+
+  els.toggleHighlightSpace.addEventListener("change", () => {
+    state.highlightNegativeSpace = els.toggleHighlightSpace.checked;
+    updateMetricsAndPreview();
+  });
+
+  els.viewDesktop.addEventListener("click", () => {
+    state.viewport = "desktop";
+    els.viewDesktop.classList.add("is-active");
+    els.viewMobile.classList.remove("is-active");
+    els.previewFrame.classList.add("is-desktop");
+    els.previewFrame.classList.remove("is-mobile");
+  });
+
+  els.viewMobile.addEventListener("click", () => {
+    state.viewport = "mobile";
+    els.viewMobile.classList.add("is-active");
+    els.viewDesktop.classList.remove("is-active");
+    els.previewFrame.classList.add("is-mobile");
+    els.previewFrame.classList.remove("is-desktop");
+  });
+
+  // Export buttons
+  document.getElementById("btn-copy-html").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(state.lastSlimHtml);
+      showToast("Copied slimmed HTML (" + fmtKb(byteSize(state.lastSlimHtml)) + ")");
+    } catch (_) {
+      showToast("Clipboard blocked. Use Download .html instead.");
+    }
+  });
+
+  document.getElementById("btn-download-html").addEventListener("click", () => {
+    const blob = new Blob([state.lastSlimHtml], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "email-slimmed.html";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Downloaded email-slimmed.html");
+  });
+
+  document.getElementById("btn-copy-summary").addEventListener("click", async () => {
+    const a = state.analysis;
+    const r = state.lastResult;
+    if (!a || !r) return;
+    const saved = Math.max(0, a.originalBytes - r.bytes);
+    const wordsRemoved = Math.max(0, a.originalWords - r.words);
+    const summary =
+      `email-unclip Diet Summary:\n` +
+      `- Size: ${fmtKb(a.originalBytes)} -> ${fmtKb(r.bytes)} (saved ${fmtKb(saved)})\n` +
+      `- Gmail 102 KB status: ${r.bytes <= GMAIL_CLIP_BYTES ? "Safe (under 102 KB)" : "Still over 102 KB"}\n` +
+      `- Content preserved: ${wordsRemoved} words removed\n` +
+      `- Cleanup: ${r.stats.removedCssRules} unused CSS rules, ${r.stats.removedEspAttrs} ESP attributes, ${r.stats.removedSpacerCount} empty spacer blocks removed.`;
+    try {
+      await navigator.clipboard.writeText(summary);
+      showToast("Copied QA summary to clipboard");
+    } catch (_) {
+      showToast("Summary ready in console");
+    }
+  });
+
+  // Load sample & Paste modal
+  document.getElementById("btn-load-sample").addEventListener("click", () => {
+    loadHtml(window.EMAIL_UNCLIP_SAMPLE, "Loaded 122 KB bloated sample email");
+  });
+
+  function openModal() {
+    els.pasteTextarea.value = "";
+    els.pasteModal.hidden = false;
+    els.pasteTextarea.focus();
+  }
+
+  function closeModal() {
+    els.pasteModal.hidden = true;
+  }
+
+  document.getElementById("btn-open-paste").addEventListener("click", openModal);
+  document.getElementById("btn-close-modal").addEventListener("click", closeModal);
+  document.getElementById("btn-cancel-modal").addEventListener("click", closeModal);
+  document.getElementById("btn-paste-sample").addEventListener("click", () => {
+    els.pasteTextarea.value = window.EMAIL_UNCLIP_SAMPLE;
+  });
+  document.getElementById("btn-analyze-paste").addEventListener("click", () => {
+    const val = els.pasteTextarea.value.trim();
+    if (val.length < 30) {
+      showToast("Paste a full HTML email snippet first");
+      return;
+    }
+    closeModal();
+    loadHtml(val, "Analyzed your email HTML");
+  });
+
+  // Drag-and-drop file upload
+  function handleFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      loadHtml(String(reader.result || ""), "Loaded " + file.name);
+    };
+    reader.readAsText(file);
+  }
+
+  els.dropZone.addEventListener("click", () => els.fileInput.click());
+  els.dropZone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      els.fileInput.click();
+    }
+  });
+  els.fileInput.addEventListener("change", () => {
+    if (els.fileInput.files && els.fileInput.files[0]) {
+      handleFile(els.fileInput.files[0]);
+      els.fileInput.value = "";
+    }
+  });
+  ["dragenter", "dragover"].forEach((evt) => {
+    els.dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      els.dropZone.classList.add("is-dragover");
+    });
+  });
+  ["dragleave", "drop"].forEach((evt) => {
+    els.dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      els.dropZone.classList.remove("is-dragover");
+    });
+  });
+  els.dropZone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  // Boot with realistic bloated sample so first visit is instantly interactive
+  loadHtml(window.EMAIL_UNCLIP_SAMPLE);
+})();

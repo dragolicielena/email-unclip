@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>email-unclip | HTML Email Weight Hierarchy &amp; Negative-Space Stripper</title>
+  <meta name="description" content="See what is bloating your HTML email (unused CSS, ESP metadata, negative space, and heavy sections) and slim it under Gmail's 102 KB clip limit without cutting real content. 100% client-side.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand-group">
+        <a class="brand-mark" href="index.html">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span>email-unclip</span>
+        </a>
+        <span class="privacy-pill" title="Everything runs in your browser. Zero HTML is ever uploaded to a server.">100% Browser-Local · Zero Upload</span>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-load-sample">Load 122 KB Sample</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-paste">Paste / Upload HTML</button>
+        <a class="nav-ext" href="https://github.com/kannaary" target="_blank" rel="noopener">by Elena Dragolici</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell main-wrap">
+    <!-- Compact Intro Strip -->
+    <section class="intro-bar">
+      <div>
+        <h1>See what bloats your email. <span class="hl">Cut the fat, keep the content.</span></h1>
+        <p class="intro-sub">
+          Maps your HTML email's exact byte hierarchy, highlights negative-space spacer rows, and strips invisible builder bloat under Gmail's <strong>102 KB</strong> clipping limit without deleting your copy.
+        </p>
+      </div>
+      <div class="quick-drop" id="drop-zone" tabindex="0" role="button" aria-label="Drop an HTML email file or click to upload">
+        <input type="file" id="file-input" accept=".html,.htm,.eml,text/html" hidden>
+        <span class="quick-drop-title">Drop `.html` file here</span>
+        <span class="quick-drop-hint">or click to browse · nothing leaves your browser</span>
+      </div>
+    </section>
+
+    <!-- Live 102 KB Diet Meter + Export Bar -->
+    <section class="diet-card" aria-label="Email size and clipping status">
+      <div class="diet-top">
+        <div class="diet-metrics">
+          <div class="metric-block">
+            <span class="metric-label">Original</span>
+            <strong class="metric-val" id="stat-original">0.0 KB</strong>
+          </div>
+          <span class="metric-arrow" aria-hidden="true">&rarr;</span>
+          <div class="metric-block">
+            <span class="metric-label">After Diet</span>
+            <strong class="metric-val metric-current" id="stat-current">0.0 KB</strong>
+          </div>
+          <div class="metric-block metric-saved-wrap">
+            <span class="metric-label">Saved</span>
+            <strong class="metric-val metric-saved" id="stat-saved">0.0 KB (0%)</strong>
+          </div>
+          <div class="clip-pill" id="clip-status-pill">Checking...</div>
+          <div class="content-pill" id="content-integrity-pill">0 words removed</div>
+        </div>
+
+        <div class="diet-actions">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Summary</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-download-html">Download .html</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-html">Copy Slimmed HTML</button>
+        </div>
+      </div>
+
+      <!-- 102 KB Gauge -->
+      <div class="gauge-wrap">
+        <div class="gauge-track">
+          <div class="gauge-fill" id="gauge-fill" style="width:0%"></div>
+          <div class="gauge-cutoff" id="gauge-cutoff" style="left:75%" title="Gmail 102 KB Clip Limit (104,448 bytes)">
+            <span>102 KB Gmail Limit</span>
+          </div>
+        </div>
+        <div class="gauge-meta">
+          <span id="unsub-status-text">Checking unsubscribe placement...</span>
+          <span id="byte-exact-text">0 bytes</span>
+        </div>
+      </div>
+
+      <!-- Proportional Composition Bar -->
+      <div class="composition-wrap">
+        <div class="composition-bar" id="composition-bar" aria-label="HTML weight composition"></div>
+        <div class="composition-legend" id="composition-legend"></div>
+      </div>
+    </section>
+
+    <!-- Main 2-Column Workbench -->
+    <section class="workbench">
+      <!-- LEFT: Hierarchy & Pick-What-to-Remove Controls -->
+      <div class="panel controls-panel">
+        <div class="panel-head">
+          <h2>Space &amp; Weight Hierarchy</h2>
+          <div class="panel-head-actions">
+            <button type="button" class="link-btn" id="btn-safe-preset">Auto-Slim Safe</button>
+            <button type="button" class="link-btn" id="btn-reset-toggles">Reset All</button>
+          </div>
+        </div>
+
+        <!-- Layer 1: Invisible Code Fat -->
+        <div class="layer-card">
+          <div class="layer-head">
+            <div>
+              <span class="layer-kicker">Layer 1 · 0% Visual Change</span>
+              <h3>Invisible Code Fat</h3>
+            </div>
+            <span class="layer-total" id="layer-code-kb">0.0 KB</span>
+          </div>
+          <div class="toggle-list" id="code-fat-list"></div>
+        </div>
+
+        <!-- Layer 2: Negative Space & Empty Spacer Blocks -->
+        <div class="layer-card">
+          <div class="layer-head">
+            <div>
+              <span class="layer-kicker">Layer 2 · Empty Gaps &amp; Spacer Tables</span>
+              <h3>Negative Space</h3>
+            </div>
+            <span class="layer-total" id="layer-space-kb">0.0 KB · 0px</span>
+          </div>
+          <div class="toggle-list" id="neg-space-toggles"></div>
+          <div class="sub-list-head" id="spacer-items-head" hidden>
+            <span>Detected empty spacer rows (hover to spot in preview)</span>
+            <span id="spacer-count-badge">0 found</span>
+          </div>
+          <div class="hierarchy-list" id="spacer-items-list"></div>
+        </div>
+
+        <!-- Layer 2.5: Embedded Base64 Blobs (visible only if detected) -->
+        <div class="layer-card" id="base64-card" hidden>
+          <div class="layer-head">
+            <div>
+              <span class="layer-kicker">Heavy Alert · Inline Base64</span>
+              <h3>Embedded Image Data</h3>
+            </div>
+            <span class="layer-total" id="layer-base64-kb">0.0 KB</span>
+          </div>
+          <div class="toggle-list" id="base64-list"></div>
+        </div>
+
+        <!-- Layer 3: Content Sections Ranked Heaviest -> Lightest -->
+        <div class="layer-card">
+          <div class="layer-head">
+            <div>
+              <span class="layer-kicker">Layer 3 · Ranked Heaviest to Lightest</span>
+              <h3>Content Sections</h3>
+            </div>
+            <span class="layer-total" id="layer-sections-count">0 sections</span>
+          </div>
+          <p class="layer-hint">
+            Hover any section to highlight it in the preview. Uncheck a heavy secondary block only if safe code + negative-space stripping is not enough.
+          </p>
+          <div class="hierarchy-list" id="sections-list"></div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Live Preview + Negative Space Overlay + AI Summary -->
+      <div class="panel preview-panel">
+        <div class="preview-toolbar">
+          <div class="seg-group" role="group" aria-label="Preview viewport">
+            <button type="button" class="seg-btn is-active" id="view-desktop">Desktop 600px</button>
+            <button type="button" class="seg-btn" id="view-mobile">Mobile 375px</button>
+          </div>
+          <div class="preview-checks">
+            <label class="switch-chip">
+              <input type="checkbox" id="toggle-highlight-space" checked>
+              <span>Highlight Negative Space</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Compact AI Summary Guardrail -->
+        <div class="ai-strip">
+          <div class="ai-strip-label">
+            <span class="ai-badge">AI Inbox Preview</span>
+            <span class="ai-strip-sub">First visible ~18 words read by Apple Intelligence / Gmail Gemini:</span>
+          </div>
+          <p class="ai-strip-text" id="ai-summary-text">Loading...</p>
+        </div>
+
+        <!-- Clip Warning Banner (only shown if > 102 KB) -->
+        <div class="clip-banner" id="preview-clip-banner" hidden>
+          <strong>Gmail clips this email at 102 KB.</strong>
+          <span id="preview-clip-detail">Check safe bloat or negative-space options on the left to bring it under 102 KB.</span>
+        </div>
+
+        <!-- Sandboxed Email Frame -->
+        <div class="iframe-stage" id="iframe-stage">
+          <iframe
+            id="email-preview-frame"
+            class="preview-frame is-desktop"
+            title="Live HTML email preview"
+            sandbox="allow-scripts"
+          ></iframe>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Paste HTML Modal -->
+  <div class="modal-backdrop" id="paste-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="paste-modal-title">
+      <div class="modal-head">
+        <h2 id="paste-modal-title">Paste Email HTML</h2>
+        <button type="button" class="close-btn" id="btn-close-modal" aria-label="Close">&times;</button>
+      </div>
+      <p class="modal-sub">
+        Export HTML from Stripo, Klaviyo, HubSpot, Mailchimp, or BeeFree and paste it below. Everything stays 100% inside your browser.
+      </p>
+      <textarea id="paste-textarea" rows="12" placeholder="<!DOCTYPE html>... paste raw email HTML here"></textarea>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-paste-sample">Fill 122 KB Sample</button>
+        <div style="display:flex; gap:10px;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-modal">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-analyze-paste">Analyze Email</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="sample-email.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
