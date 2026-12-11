@@ -1214,7 +1214,7 @@
 
   // Load sample & Paste modal
   document.getElementById("btn-load-sample").addEventListener("click", () => {
-    loadHtml(window.EMAIL_UNCLIP_SAMPLE, "Loaded 122 KB bloated sample email");
+    loadHtml(window.EMAIL_UNCLIP_SAMPLE, "Loaded 131 KB bloated sample email");
   });
 
   function openModal() {
