@@ -10,7 +10,7 @@
 window.EMAIL_UNCLIP_SAMPLE = (function buildRealisticBloatedSample() {
   // Generate realistic unused ESP theme CSS rules (common in HubSpot, Stripo, Mailchimp templates)
   const unusedCssBlocks = [];
-  for (let i = 1; i <= 155; i++) {
+  for (let i = 1; i <= 245; i++) {
     unusedCssBlocks.push(
       `    .es-legacy-module-grid-${i}, .hs-cos-wrapper-widget-${i} .km-unused-promo-banner-${i} {\n` +
       `      padding-top: 18px; padding-bottom: 18px; padding-left: 24px; padding-right: 24px;\n` +
@@ -96,7 +96,7 @@ window.EMAIL_UNCLIP_SAMPLE = (function buildRealisticBloatedSample() {
     .join("");
 
   // Add realistic bloated HTML filler comments inside a secondary tips block so total starts clearly > 118 KB
-  const extraLegacyComments = Array.from({ length: 42 }, (_, i) =>
+  const extraLegacyComments = Array.from({ length: 68 }, (_, i) =>
     `      <!-- Stripo-export-audit-log-${i + 1}: row-id=sr_${1000 + i} module=rich_text status=synced-v2-inline-styles-preserved-for-legacy-builder -->`
   ).join("\n");
 

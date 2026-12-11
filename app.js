@@ -527,7 +527,34 @@
       opts || {}
     );
 
+    const hasAnyMutation =
+      o.stripComments ||
+      o.stripWhitespace ||
+      o.stripEspAttrs ||
+      o.pruneUnusedCss ||
+      o.stripMsoComments ||
+      o.collapseAllSpacers ||
+      o.tightenPadding ||
+      o.replaceBase64 ||
+      (o.excludedSpacers && o.excludedSpacers.size > 0) ||
+      (o.excludedSections && o.excludedSections.size > 0);
+
     const doc = parseHtmlDoc(rawHtml);
+    if (!previewMode && !hasAnyMutation) {
+      return {
+        html: rawHtml,
+        bytes: byteSize(rawHtml),
+        words: extractVisibleWords(doc).length,
+        aiSummary: getAiSummaryPreview(doc),
+        stats: {
+          removedSpacerCount: 0,
+          removedSectionCount: 0,
+          removedCssRules: 0,
+          removedEspAttrs: 0,
+        },
+      };
+    }
+
     assignDeterministicIds(doc);
 
     let removedSpacerCount = 0;
@@ -714,7 +741,7 @@
           `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
           `<div class="toggle-left">` +
           `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
-          `<div><span class="toggle-title">${item.title}</span><span class="toggle-desc">${item.desc}</span></div>` +
+          `<div><span class="toggle-title">${escapeHtml(item.title)}</span><span class="toggle-desc">${escapeHtml(item.desc)}</span></div>` +
           `</div>` +
           `<span class="${tagClass}">${save > 0 ? "-" + fmtKb(save) : "0 KB"}</span>` +
           `</label>`
@@ -749,7 +776,7 @@
           `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
           `<div class="toggle-left">` +
           `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
-          `<div><span class="toggle-title">${item.title}</span><span class="toggle-desc">${item.desc}</span></div>` +
+          `<div><span class="toggle-title">${escapeHtml(item.title)}</span><span class="toggle-desc">${escapeHtml(item.desc)}</span></div>` +
           `</div>` +
           `<span class="savings-tag ${save > 0 ? "" : "is-zero"}">${save > 0 ? "-" + fmtKb(save) : "0 KB"}</span>` +
           `</label>`
@@ -927,7 +954,7 @@
 
     els.statOriginal.textContent = fmtKb(orig);
     els.statCurrent.textContent = fmtKb(curr);
-    els.statSaved.textContent = "-" + fmtKb(saved) + " (" + savedPct + "%)";
+    els.statSaved.textContent = saved > 0 ? "-" + fmtKb(saved) + " (" + savedPct + "%)" : "0.0 KB (0%)";
     els.byteExact.textContent = curr.toLocaleString() + " / " + GMAIL_CLIP_BYTES.toLocaleString() + " bytes";
 
     // Clip status & gauge
@@ -981,12 +1008,18 @@
       }
     }
 
-    // Proportional Composition Bar
-    const remainingCodeFat =
-      (state.toggles.pruneUnusedCss ? 0 : Math.max(0, a.savings.pruneUnusedCss)) +
-      (state.toggles.stripComments ? 0 : Math.max(0, a.savings.stripComments)) +
-      (state.toggles.stripWhitespace ? 0 : Math.max(0, a.savings.stripWhitespace)) +
-      (state.toggles.stripEspAttrs ? 0 : Math.max(0, a.savings.stripEspAttrs));
+    // Proportional Composition Bar (computed cleanly via sequential non-overlapping diet diff)
+    const afterAllSafeCode = applyTransformations(
+      cleanResult.html,
+      {
+        pruneUnusedCss: true,
+        stripComments: true,
+        stripWhitespace: true,
+        stripEspAttrs: true,
+      },
+      false
+    );
+    const remainingCodeFat = Math.max(0, curr - afterAllSafeCode.bytes);
 
     const remainingSpace = state.toggles.collapseAllSpacers
       ? 0
