@@ -57,9 +57,11 @@
     byteExact: document.getElementById("byte-exact-text"),
     compBar: document.getElementById("composition-bar"),
     compLegend: document.getElementById("composition-legend"),
+    tabBadgeHierarchy: document.getElementById("tab-badge-hierarchy"),
     tabBadgeClutter: document.getElementById("tab-badge-clutter"),
     tabBadgeSpace: document.getElementById("tab-badge-space"),
     tabBadgeSections: document.getElementById("tab-badge-sections"),
+    unifiedHierarchyList: document.getElementById("unified-hierarchy-list"),
     layerSpaceKb: document.getElementById("layer-space-kb"),
     layerBase64Kb: document.getElementById("layer-base64-kb"),
     codeFatList: document.getElementById("code-fat-list"),
@@ -1227,9 +1229,170 @@
     els.previewFrame.srcdoc = buildPreviewHtml(previewResult.html);
   }
 
+  function renderUnifiedHierarchy(a) {
+    const entries = [];
+
+    // 1. Invisible Clutter items (>= 50 bytes)
+    const clutterSpecs = [
+      {
+        key: "pruneUnusedCss",
+        label: "Unused styling code",
+        bytes: Math.max(0, a.savings.pruneUnusedCss),
+        barCls: "is-code",
+        pillCls: "is-safe",
+        pillText: "100% Safe",
+        sub: "Invisible CSS rules left by builder",
+      },
+      {
+        key: "stripMsoComments",
+        label: "Old Windows Outlook backup code",
+        bytes: Math.max(0, a.savings.stripMsoComments),
+        barCls: "is-mso",
+        pillCls: "is-mso",
+        pillText: "B2C Safe · Keep for B2B",
+        sub: "Desktop Outlook fallback blocks",
+      },
+      {
+        key: "stripComments",
+        label: "Hidden builder notes",
+        bytes: Math.max(0, a.savings.stripComments),
+        barCls: "is-code",
+        pillCls: "is-safe",
+        pillText: "100% Safe",
+        sub: "Invisible HTML comments",
+      },
+      {
+        key: "stripWhitespace",
+        label: "Blank lines & indentation in code",
+        bytes: Math.max(0, a.savings.stripWhitespace),
+        barCls: "is-code",
+        pillCls: "is-safe",
+        pillText: "100% Safe",
+        sub: "Formatting whitespace only",
+      },
+      {
+        key: "stripEspAttrs",
+        label: "Leftover editor tags",
+        bytes: Math.max(0, a.savings.stripEspAttrs),
+        barCls: "is-code",
+        pillCls: "is-safe",
+        pillText: "100% Safe",
+        sub: "Internal drag-and-drop attributes",
+      },
+    ];
+
+    clutterSpecs.forEach((c) => {
+      if (c.bytes >= 50) {
+        entries.push({
+          kind: "toggle",
+          key: c.key,
+          label: c.label,
+          bytes: c.bytes,
+          barCls: c.barCls,
+          pillCls: c.pillCls,
+          pillText: c.pillText,
+          sub: c.sub,
+          removed: Boolean(state.toggles[c.key]),
+        });
+      }
+    });
+
+    // 2. Pasted Base64 images (if any)
+    if (a.base64Count > 0 && a.savings.replaceBase64 >= 50) {
+      entries.push({
+        kind: "toggle",
+        key: "replaceBase64",
+        label: "Pasted image(s) inside HTML (" + a.base64Count + ")",
+        bytes: Math.max(0, a.savings.replaceBase64),
+        barCls: "is-base64",
+        pillCls: "is-base64",
+        pillText: "Host Image Instead",
+        sub: "Inline data:image bloat",
+        removed: Boolean(state.toggles.replaceBase64),
+      });
+    }
+
+    // 3. Empty Space / Negative-Space Spacer Group
+    if (a.spacers.length > 0 && a.totalSpacerBytes >= 50) {
+      entries.push({
+        kind: "toggle",
+        key: "collapseAllSpacers",
+        label: "Blank gap blocks (" + a.spacers.length + " gaps · " + a.totalSpacerHeight + "px)",
+        bytes: Math.max(0, a.savings.collapseAllSpacers || a.totalSpacerBytes),
+        barCls: "is-spacer",
+        pillCls: "is-spacer",
+        pillText: "Empty Space",
+        sub: "0 words lost · Click Gaps tab to pick individually",
+        removed: Boolean(state.toggles.collapseAllSpacers),
+      });
+    }
+
+    // 4. Individual Content Sections
+    a.sections.forEach((sec) => {
+      entries.push({
+        kind: "section",
+        id: sec.id,
+        label: "Section: " + sec.label,
+        bytes: sec.bytes,
+        barCls: "is-content",
+        pillCls: "is-content",
+        pillText: "Content (" + sec.words + " words)",
+        sub: "Hover to highlight on preview",
+        removed: state.excludedSections.has(sec.id),
+      });
+    });
+
+    // Sort active items heaviest -> lightest first, removed items neatly underneath
+    entries.sort((x, y) => {
+      if (x.removed !== y.removed) return x.removed ? 1 : -1;
+      return y.bytes - x.bytes;
+    });
+
+    const activeEntries = entries.filter((e) => !e.removed);
+    els.tabBadgeHierarchy.textContent = String(activeEntries.length);
+
+    const maxBytes = Math.max(1, ...entries.map((e) => e.bytes));
+    const orig = Math.max(1, a.originalBytes);
+
+    els.unifiedHierarchyList.innerHTML = entries
+      .map((item, idx) => {
+        const pctShare = Math.max(0.1, Math.round((item.bytes / orig) * 1000) / 10);
+        const barPct = Math.max(6, Math.round((item.bytes / maxBytes) * 100));
+        const hoverAttr = item.kind === "section" ? ` data-hover-id="${item.id}"` : "";
+        const actionAttr =
+          item.kind === "toggle"
+            ? `data-hier-toggle="${item.key}"`
+            : `data-hier-section="${item.id}"`;
+        const btnLabel = item.removed
+          ? "Restore"
+          : item.kind === "section"
+          ? "Hide"
+          : "Remove";
+
+        return (
+          `<div class="hier-item ${item.removed ? "is-excluded" : ""}"${hoverAttr}>` +
+          `<div class="hier-top">` +
+          `<div class="hier-left">` +
+          `<span class="rank-num">#${idx + 1}</span>` +
+          `<span class="hier-name" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span>` +
+          `</div>` +
+          `<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">` +
+          `<span class="hier-meta">${fmtKb(item.bytes)} (${pctShare}%)</span>` +
+          `<button type="button" class="hier-action-btn ${item.removed ? "is-removed" : ""}" ${actionAttr}>${btnLabel}</button>` +
+          `</div>` +
+          `</div>` +
+          `<div class="hier-bar-track"><div class="hier-bar-fill ${item.barCls}" style="width:${barPct}%"></div></div>` +
+          `<div class="hier-sub"><span>${escapeHtml(item.sub)}</span><span class="cat-pill ${item.pillCls}">${escapeHtml(item.pillText)}</span></div>` +
+          `</div>`
+        );
+      })
+      .join("");
+  }
+
   function renderAll() {
     const a = state.analysis;
     if (!a) return;
+    renderUnifiedHierarchy(a);
     renderCodeFatControls(a);
     renderNegativeSpaceControls(a);
     renderBase64Controls(a);
@@ -1287,7 +1450,7 @@
     els.previewFrame.contentWindow.postMessage({ type: "eu-highlight", id: id || "", scroll: Boolean(scroll) }, "*");
   }
 
-  [els.sectionsList, els.spacerItemsList].forEach((listEl) => {
+  [els.unifiedHierarchyList, els.sectionsList, els.spacerItemsList].forEach((listEl) => {
     listEl.addEventListener("mouseover", (e) => {
       const card = e.target.closest("[data-hover-id]");
       if (card) postPreviewHighlight(card.getAttribute("data-hover-id"), false);
@@ -1298,10 +1461,28 @@
       }
     });
     listEl.addEventListener("click", (e) => {
-      if (e.target.tagName === "INPUT") return;
+      if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
       const card = e.target.closest("[data-hover-id]");
       if (card) postPreviewHighlight(card.getAttribute("data-hover-id"), true);
     });
+  });
+
+  // One-click Remove / Restore buttons inside the unified Hierarchy tab
+  els.unifiedHierarchyList.addEventListener("click", (e) => {
+    const toggleBtn = e.target.closest("[data-hier-toggle]");
+    if (toggleBtn) {
+      const key = toggleBtn.getAttribute("data-hier-toggle");
+      state.toggles[key] = !state.toggles[key];
+      renderAll();
+      return;
+    }
+    const secBtn = e.target.closest("[data-hier-section]");
+    if (secBtn) {
+      const id = secBtn.getAttribute("data-hier-section");
+      if (state.excludedSections.has(id)) state.excludedSections.delete(id);
+      else state.excludedSections.add(id);
+      renderAll();
+    }
   });
 
   // Listen for direct click-to-remove actions from inside the live email preview
@@ -1481,7 +1662,7 @@
         b.classList.toggle("is-active", active);
         b.setAttribute("aria-selected", active ? "true" : "false");
       });
-      ["clutter", "space", "sections"].forEach((id) => {
+      ["hierarchy", "clutter", "space", "sections"].forEach((id) => {
         const panel = document.getElementById("panel-" + id);
         if (panel) panel.hidden = id !== target;
       });

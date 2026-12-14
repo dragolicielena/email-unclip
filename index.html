@@ -132,12 +132,16 @@
       <!-- Left Inspector Pane (Tabbed like Brevo's Builder) -->
       <aside class="inspector-pane" aria-label="Cleanup inspector">
         <div class="inspector-tabs" role="tablist">
-          <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="clutter">
+          <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="hierarchy">
+            <span>Hierarchy</span>
+            <span class="tab-pill" id="tab-badge-hierarchy">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="clutter">
             <span>Clutter</span>
             <span class="tab-pill" id="tab-badge-clutter">0 KB</span>
           </button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="space">
-            <span>Empty Space</span>
+            <span>Gaps</span>
             <span class="tab-pill" id="tab-badge-space">0</span>
           </button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="sections">
@@ -147,8 +151,17 @@
         </div>
 
         <div class="inspector-body">
-          <!-- TAB 1: Invisible Clutter + Pasted Images -->
-          <div class="tab-panel is-active" id="panel-clutter" role="tabpanel">
+          <!-- TAB 1 (DEFAULT): Unified Space & Weight Hierarchy (Everything Ranked Heaviest First) -->
+          <div class="tab-panel is-active" id="panel-hierarchy" role="tabpanel">
+            <div class="tab-intro">
+              <strong>What occupies the most space (ranked #1 down)</strong>
+              <span>All clutter, blank gaps, pasted images, and email sections ranked together by exact KB. Check any item to remove it.</span>
+            </div>
+            <div class="hierarchy-list" id="unified-hierarchy-list"></div>
+          </div>
+
+          <!-- TAB 2: Invisible Clutter + Pasted Images -->
+          <div class="tab-panel" id="panel-clutter" role="tabpanel" hidden>
             <div class="tab-intro">
               <strong>Safe invisible cleanup</strong>
               <span>Unchecked items below add weight without improving what subscribers see.</span>
