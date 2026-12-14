@@ -47,16 +47,14 @@
     statSavedPct: document.getElementById("stat-saved-pct"),
     kpiSizeBar: document.getElementById("kpi-size-bar"),
     kpiSavedBar: document.getElementById("kpi-saved-bar"),
-    kpiSpaceBar: document.getElementById("kpi-space-bar"),
-    kpiSpaceKbTop: document.getElementById("kpi-space-kb-top"),
-    kpiSpaceCount: document.getElementById("kpi-space-count"),
-    kpiSpacePx: document.getElementById("kpi-space-px"),
-    kpiCopyBar: document.getElementById("kpi-copy-bar"),
-    contentNum: document.getElementById("content-integrity-num"),
+    kpiGapsSummary: document.getElementById("kpi-gaps-summary"),
     clipPill: document.getElementById("clip-status-pill"),
     contentPill: document.getElementById("content-integrity-pill"),
     unsubStatus: document.getElementById("unsub-status-text"),
     byteExact: document.getElementById("byte-exact-text"),
+    advisorCard: document.getElementById("advisor-card"),
+    advisorHeadline: document.getElementById("advisor-headline"),
+    advisorTipsList: document.getElementById("advisor-tips-list"),
     compBar: document.getElementById("composition-bar"),
     compLegend: document.getElementById("composition-legend"),
     panelHome: document.getElementById("panel-home"),
@@ -76,13 +74,9 @@
     homeBarSections: document.getElementById("home-bar-sections"),
     homeSubSections: document.getElementById("home-sub-sections"),
     unifiedHierarchyList: document.getElementById("unified-hierarchy-list"),
-    compromiseCard: document.getElementById("compromise-card"),
-    btnToggleCompromise: document.getElementById("btn-toggle-compromise"),
-    layerSpaceKb: document.getElementById("layer-space-kb"),
     layerBase64Kb: document.getElementById("layer-base64-kb"),
     codeFatList: document.getElementById("code-fat-list"),
     codeAlreadyClean: document.getElementById("code-already-clean"),
-    smartTip: document.getElementById("smart-tip"),
     negSpaceToggles: document.getElementById("neg-space-toggles"),
     spacerItemsHead: document.getElementById("spacer-items-head"),
     spacerCountBadge: document.getElementById("spacer-count-badge"),
@@ -844,7 +838,6 @@
       : a.spacers.filter((sp) => !state.excludedSpacers.has(sp.id));
     const remBytes = remainingSp.reduce((s, x) => s + x.bytes, 0);
     const remPx = remainingSp.reduce((s, x) => s + x.heightPx, 0);
-    els.layerSpaceKb.textContent = fmtKb(remBytes);
     els.homeStatSpace.textContent =
       remainingSp.length + (remainingSp.length === 1 ? " gap" : " gaps") + " · " + remPx + "px · " + fmtKb(remBytes);
     const spPct = a.originalBytes ? Math.min(100, Math.round((remBytes / a.originalBytes) * 100) * 3) : 0;
@@ -1141,65 +1134,25 @@
       els.previewClipBanner.hidden = true;
     }
 
-    // KPI 2: Space Saved
+    // KPI 2: Space Saved + Copy Integrity
     els.statSavedKb.textContent = saved > 0 ? "-" + fmtKb(saved) : "0.0 KB";
     els.statSavedPct.textContent = savedPct + "% lighter";
     els.kpiSavedBar.style.width = Math.min(100, savedPct).toFixed(1) + "%";
     els.byteExact.textContent = curr.toLocaleString() + " / " + GMAIL_CLIP_BYTES.toLocaleString() + " bytes";
 
-    // KPI 3: Empty Space & Gaps
     const remainingSpacers = state.toggles.collapseAllSpacers
       ? []
       : a.spacers.filter((sp) => !state.excludedSpacers.has(sp.id));
     const remainingSpacerPx = remainingSpacers.reduce((sum, sp) => sum + sp.heightPx, 0);
-    const remainingSpacerBytes = remainingSpacers.reduce((sum, sp) => sum + sp.bytes, 0);
-    const spaceBarPct = a.spacers.length
-      ? Math.round((remainingSpacers.length / a.spacers.length) * 100)
-      : 0;
-    els.kpiSpaceCount.textContent = remainingSpacers.length + (remainingSpacers.length === 1 ? " gap" : " gaps");
-    els.kpiSpacePx.textContent = remainingSpacerPx + "px height";
-    els.kpiSpaceKbTop.textContent = fmtKb(remainingSpacerBytes);
-    els.layerSpaceKb.textContent = fmtKb(remainingSpacerBytes);
-    els.kpiSpaceBar.style.width = spaceBarPct + "%";
+    els.kpiGapsSummary.textContent = remainingSpacers.length
+      ? remainingSpacers.length + " blank gaps (" + remainingSpacerPx + "px)"
+      : "0 blank gaps";
 
-    // KPI 4: Copy & Unsubscribe Integrity
     const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
-    const keptPct = a.originalWords
-      ? Math.max(0, Math.round(((a.originalWords - wordsRemoved) / a.originalWords) * 100))
-      : 100;
-    els.contentNum.textContent = keptPct + "%";
-    els.kpiCopyBar.style.width = keptPct + "%";
     els.contentPill.textContent =
       wordsRemoved === 0
-        ? "0 words lost"
-        : wordsRemoved + " words hidden";
-
-    // Plain-English Smart Recommendation Banner
-    els.smartTip.hidden = false;
-    if (curr > GMAIL_CLIP_BYTES) {
-      const overStr = fmtKb(diffBytes);
-      const topMoves = [];
-      if (!state.toggles.pruneUnusedCss && a.savings.pruneUnusedCss >= 512) {
-        topMoves.push("unused styling (-" + fmtKb(a.savings.pruneUnusedCss) + ")");
-      }
-      if (!state.toggles.collapseAllSpacers && a.savings.collapseAllSpacers >= 512) {
-        topMoves.push("blank gap blocks (-" + fmtKb(a.savings.collapseAllSpacers) + ")");
-      }
-      if (!state.toggles.stripComments && a.savings.stripComments >= 512) {
-        topMoves.push("builder notes (-" + fmtKb(a.savings.stripComments) + ")");
-      }
-      if (!state.toggles.stripMsoComments && a.savings.stripMsoComments >= 4096) {
-        topMoves.push("old Outlook backup code (-" + fmtKb(a.savings.stripMsoComments) + ")");
-      }
-      els.smartTip.classList.remove("is-safe");
-      els.smartTip.innerHTML = topMoves.length
-        ? `<strong>How to get under 102 KB (${overStr} over):</strong> Start with <strong>1. Safe Cleanup</strong> (100% identical look), then <strong>2. Remove Blank Gaps</strong> or click any yellow gap directly on the preview.`
-        : `<strong>No safe clutter left (${overStr} over 102 KB):</strong> See the tailored <strong>Compromise Guide</strong> in the Hierarchy tab below for the lowest-impact ways to trim.`;
-    } else {
-      els.smartTip.classList.add("is-safe");
-      els.smartTip.innerHTML =
-        `<strong>Ready to send:</strong> Your email is <strong>${fmtKb(Math.abs(diffBytes))} under Gmail's 102 KB limit</strong> with <strong>${wordsRemoved === 0 ? "all copy intact" : wordsRemoved + " words trimmed"}</strong>. Click <strong>Copy Clean HTML</strong> when ready.`;
-    }
+        ? "All copy intact (0 words removed)"
+        : wordsRemoved + " words hidden from preview";
 
     // Unsubscribe clip-line placement check
     const unsubMatch = cleanResult.html.toLowerCase().indexOf("unsubscribe");
@@ -1268,8 +1221,8 @@
       )
       .join("");
 
-    // Update Compromise Guide (auto-surfaces when nothing safe is left and still > 102 KB)
-    renderCompromiseCard(cleanResult, a, remainingCodeFat + remainingSpace);
+    // Update Big Always-Visible Human Email Advisor Tips Panel
+    renderAdvisorPanel(cleanResult, a, remainingCodeFat, remainingSpace, remainingMso);
 
     // AI Inbox Summary
     els.aiSummaryText.textContent = cleanResult.aiSummary;
@@ -1577,55 +1530,133 @@
     return tips.slice(0, 4);
   }
 
-  function renderCompromiseCard(cleanResult, a, remainingSafeBytes) {
-    const stillOver = cleanResult.bytes > GMAIL_CLIP_BYTES;
-    const nothingSafeLeft = remainingSafeBytes < 1024;
-    const autoOpen = stillOver && nothingSafeLeft;
-    const shouldShow = autoOpen || state.showCompromiseManual;
+  function renderAdvisorPanel(cleanResult, a, remainingCodeFat, remainingSpace, remainingMso) {
+    const curr = cleanResult.bytes;
+    const stillOver = curr > GMAIL_CLIP_BYTES;
+    const diffBytes = Math.abs(curr - GMAIL_CLIP_BYTES);
+    const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
+    const remainingSafe = remainingCodeFat + remainingSpace;
 
-    els.btnToggleCompromise.textContent = shouldShow
-      ? "Hide compromise tips"
-      : "How to compromise if still too big";
+    els.advisorCard.classList.toggle("is-safe", !stillOver);
 
-    if (!shouldShow) {
-      els.compromiseCard.hidden = true;
-      return;
+    // 1. Conversational Human Headline
+    if (stillOver) {
+      if (remainingSafe >= 1024) {
+        const afterEasy = Math.max(0, curr - remainingSafe);
+        els.advisorHeadline.innerHTML =
+          afterEasy <= GMAIL_CLIP_BYTES
+            ? `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong>, and safe cleanup alone can fix it without touching your content.`
+            : `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong>. Easy cleanup saves ${fmtKb(remainingSafe)}, and you will also need 1 smart compromise below.`;
+      } else {
+        els.advisorHeadline.innerHTML =
+          `No easy clutter left, and you are still <strong>${fmtKb(diffBytes)} over 102 KB</strong>. Here are the lowest-impact compromises for this email:`;
+      }
+    } else {
+      els.advisorHeadline.innerHTML =
+        `Looking great! You are <strong>${fmtKb(diffBytes)} under Gmail's 102 KB limit</strong> with <strong>${wordsRemoved === 0 ? "all copy intact" : wordsRemoved + " words trimmed"}</strong>.`;
     }
 
-    const tips = buildCompromiseTips(cleanResult, a);
-    const overBytes = Math.max(0, cleanResult.bytes - GMAIL_CLIP_BYTES);
-    const heading = autoOpen
-      ? "No easy clutter left (" + fmtKb(overBytes) + " still over 102 KB)"
-      : stillOver
-      ? "Smart compromises for this email (" + fmtKb(overBytes) + " over 102 KB)"
-      : "Compromise playbook (if you ever need it even leaner)";
+    // 2. Always Build 3 Crisp Live Tip Cards Tailored to THIS Exact HTML
+    const cards = [];
 
-    els.compromiseCard.hidden = false;
-    els.compromiseCard.innerHTML =
-      `<div class="compromise-head">` +
-      `<div>` +
-      `<span class="compromise-kicker">Compromise Guide · Tailored to your HTML</span>` +
-      `<h4 class="compromise-title">${escapeHtml(heading)}</h4>` +
-      `</div>` +
-      `<button type="button" class="compromise-close" id="btn-close-compromise" aria-label="Hide tips">&times;</button>` +
-      `</div>` +
-      `<div class="compromise-list">` +
-      tips
-        .map(
-          (t) =>
-            `<div class="compromise-item">` +
-            `<div class="compromise-item-top">` +
-            `<strong>${escapeHtml(t.title)}</strong>` +
-            `<span class="compromise-impact">${escapeHtml(t.impact)}</span>` +
-            `</div>` +
-            `<div>${escapeHtml(t.body)}</div>` +
-            (t.actionAttr
-              ? `<button type="button" class="compromise-cta" ${t.actionAttr}>${escapeHtml(t.actionLabel)}</button>`
-              : "") +
-            `</div>`
-        )
-        .join("") +
-      `</div>`;
+    if (stillOver) {
+      // Tip A: Safe Invisible Clutter + Blank Gaps (if still available)
+      if (remainingSafe >= 512) {
+        const parts = [];
+        if (remainingCodeFat >= 512) parts.push("invisible clutter (-" + fmtKb(remainingCodeFat) + ")");
+        if (remainingSpace >= 512) {
+          const remSp = state.toggles.collapseAllSpacers
+            ? []
+            : a.spacers.filter((s) => !state.excludedSpacers.has(s.id));
+          const remPx = remSp.reduce((s, x) => s + x.heightPx, 0);
+          parts.push(remSp.length + " blank gaps (" + remPx + "px, -" + fmtKb(remainingSpace) + ")");
+        }
+        cards.push({
+          title: "Step 1: Strip easy invisible weight",
+          badge: "Saves " + fmtKb(remainingSafe),
+          body: "Remove " + parts.join(" + ") + " first. Keeps 100% of your copy and images intact.",
+          actionAttr: 'data-advisor-preset="gaps"',
+          actionLabel: "Apply safe cleanup",
+          isCompromise: false,
+        });
+      }
+
+      // Tip B: Big structural wins & compromises from THIS email
+      const compromises = buildCompromiseTips(cleanResult, a);
+      compromises.forEach((c) => {
+        if (cards.length < 3) {
+          cards.push({
+            title: c.title,
+            badge: c.impact,
+            body: c.body,
+            actionAttr: c.actionAttr || "",
+            actionLabel: c.actionLabel || "",
+            isCompromise: true,
+          });
+        }
+      });
+    } else {
+      // Under 102 KB: Helpful final pre-send polish tips!
+      cards.push({
+        title: "Gmail clipping check passed",
+        badge: fmtKb(diffBytes) + " buffer",
+        body: "Your HTML and unsubscribe footer will render completely in Gmail without getting cut off.",
+        isCompromise: false,
+      });
+
+      if (remainingSpace >= 512) {
+        const remSp = a.spacers.filter((s) => !state.excludedSpacers.has(s.id));
+        const remPx = remSp.reduce((s, x) => s + x.heightPx, 0);
+        cards.push({
+          title: "Optional: Tighten blank mobile scroll",
+          badge: remSp.length + " gaps · " + remPx + "px",
+          body: "You are already under 102 KB, so removing blank gaps is optional. Click any yellow bar on the preview to tighten spacing.",
+          actionAttr: 'data-advisor-preset="gaps"',
+          actionLabel: "Remove blank gaps",
+          isCompromise: false,
+        });
+      } else if (remainingMso >= 4096) {
+        cards.push({
+          title: "Old Outlook code kept safely",
+          badge: fmtKb(remainingMso) + " kept",
+          body: "Because you are already under 102 KB, we kept your legacy Windows Outlook fallback code intact for B2B safety.",
+          isCompromise: false,
+        });
+      } else {
+        cards.push({
+          title: "Check your AI inbox first 2 lines",
+          badge: "AI Summary",
+          body: "Glance at the AI Inbox Summary bar below to make sure your main offer shows up in the first 18 visible words.",
+          isCompromise: false,
+        });
+      }
+
+      cards.push({
+        title: "Ready to paste back into your ESP",
+        badge: "0 uploads",
+        body: "Click Copy Clean HTML or Download .html at the top right and paste directly into Stripo, Klaviyo, HubSpot, or Brevo.",
+        isCompromise: false,
+      });
+    }
+
+    els.advisorTipsList.innerHTML = cards
+      .slice(0, 3)
+      .map(
+        (c) =>
+          `<div class="advisor-tip-box ${c.isCompromise ? "is-compromise" : ""}">` +
+          `<div>` +
+          `<div class="advisor-tip-top">` +
+          `<span class="advisor-tip-title">${escapeHtml(c.title)}</span>` +
+          `<span class="advisor-tip-badge">${escapeHtml(c.badge)}</span>` +
+          `</div>` +
+          `<p class="advisor-tip-body">${escapeHtml(c.body)}</p>` +
+          `</div>` +
+          (c.actionAttr
+            ? `<button type="button" class="advisor-tip-btn" ${c.actionAttr}>${escapeHtml(c.actionLabel)}</button>`
+            : "") +
+          `</div>`
+      )
+      .join("");
   }
 
   function renderAll() {
@@ -1924,20 +1955,17 @@
     openCategory(null);
   });
 
-  // Compromise Guide toggle & inline quick-action buttons
-  els.btnToggleCompromise.addEventListener("click", () => {
-    state.showCompromiseManual = !state.showCompromiseManual;
-    if (state.showCompromiseManual && state.activeCategory !== null) {
-      openCategory(null);
-    }
-    updateMetricsAndPreview();
-  });
-
-  els.compromiseCard.addEventListener("click", (e) => {
-    if (e.target.id === "btn-close-compromise") {
-      state.showCompromiseManual = false;
-      els.compromiseCard.hidden = true;
-      els.btnToggleCompromise.textContent = "How to compromise if still too big";
+  // Inline action buttons inside the Big Human Advisor Tips Panel
+  els.advisorTipsList.addEventListener("click", (e) => {
+    const presetBtn = e.target.closest("[data-advisor-preset]");
+    if (presetBtn) {
+      state.toggles.pruneUnusedCss = true;
+      state.toggles.stripComments = true;
+      state.toggles.stripWhitespace = true;
+      state.toggles.stripEspAttrs = true;
+      state.toggles.collapseAllSpacers = true;
+      renderAll();
+      showToast("Applied safe cleanup + blank gaps removed (0 words lost)");
       return;
     }
     const toggleBtn = e.target.closest("[data-comp-toggle]");

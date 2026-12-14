@@ -37,13 +37,13 @@
   </header>
 
   <main class="app-shell dashboard-wrap">
-    <!-- Row 1: 4 Brevo-Style KPI Metric Cards -->
-    <section class="kpi-grid" aria-label="Email health overview">
-      <!-- KPI 1: Email Size vs 102 KB -->
+    <!-- Row 1: 2 Crystal-Clear KPI Cards -->
+    <section class="kpi-grid" aria-label="Email size overview">
+      <!-- KPI 1: Email Size vs 102 KB + Unsubscribe Risk -->
       <article class="kpi-card">
         <div class="kpi-bar-head">
           <span>0 KB</span>
-          <span>102 KB Limit</span>
+          <span>102 KB Gmail Clip Limit</span>
         </div>
         <div class="kpi-bar-track">
           <div class="kpi-bar-fill is-danger" id="kpi-size-bar" style="width:100%"></div>
@@ -51,18 +51,18 @@
         <div class="kpi-main">
           <strong class="kpi-number" id="stat-current">0.0 KB</strong>
           <span class="kpi-delta" id="stat-original-ref">from 0.0 KB</span>
+          <span class="status-dot-pill is-danger" id="clip-status-pill">Checking...</span>
         </div>
         <div class="kpi-foot">
-          <span class="kpi-label">Current email size</span>
-          <span class="status-dot-pill is-danger" id="clip-status-pill">Checking...</span>
+          <span class="kpi-label" id="unsub-status-text">Checking unsubscribe placement...</span>
         </div>
       </article>
 
-      <!-- KPI 2: Space Saved -->
+      <!-- KPI 2: Space Saved + Copy Integrity -->
       <article class="kpi-card">
         <div class="kpi-bar-head">
-          <span>0%</span>
-          <span>100%</span>
+          <span>Weight removed</span>
+          <span id="byte-exact-text">0 / 104,448 bytes</span>
         </div>
         <div class="kpi-bar-track">
           <div class="kpi-bar-fill is-green" id="kpi-saved-bar" style="width:0%"></div>
@@ -72,58 +72,62 @@
           <span class="kpi-delta" id="stat-saved-pct">0% lighter</span>
         </div>
         <div class="kpi-foot">
-          <span class="kpi-label">Weight removed</span>
-          <span class="kpi-sub-meta" id="byte-exact-text">0 / 104,448 bytes</span>
-        </div>
-      </article>
-
-      <!-- KPI 3: Empty Space & Gaps -->
-      <article class="kpi-card">
-        <div class="kpi-bar-head">
-          <span>Blank gaps</span>
-          <span id="kpi-space-kb-top">0.0 KB</span>
-        </div>
-        <div class="kpi-bar-track">
-          <div class="kpi-bar-fill is-canary" id="kpi-space-bar" style="width:0%"></div>
-        </div>
-        <div class="kpi-main">
-          <strong class="kpi-number" id="kpi-space-count">0 gaps</strong>
-          <span class="kpi-delta" id="kpi-space-px">0px height</span>
-        </div>
-        <div class="kpi-foot">
-          <span class="kpi-label">Negative space found</span>
-          <span class="kpi-sub-meta" id="layer-space-kb">0.0 KB</span>
-        </div>
-      </article>
-
-      <!-- KPI 4: Content & Unsubscribe Safety -->
-      <article class="kpi-card">
-        <div class="kpi-bar-head">
-          <span>Copy integrity</span>
-          <span id="kpi-unsub-tag">Unsubscribe check</span>
-        </div>
-        <div class="kpi-bar-track">
-          <div class="kpi-bar-fill is-green" id="kpi-copy-bar" style="width:100%"></div>
-        </div>
-        <div class="kpi-main">
-          <strong class="kpi-number" id="content-integrity-num">100%</strong>
-          <span class="kpi-delta" id="content-integrity-pill">0 words lost</span>
-        </div>
-        <div class="kpi-foot">
-          <span class="kpi-label" id="unsub-status-text">Checking unsubscribe placement...</span>
+          <span class="kpi-label" id="content-integrity-pill">All copy intact (0 words removed)</span>
+          <span class="kpi-sub-meta" id="kpi-gaps-summary">0 blank gaps</span>
         </div>
       </article>
     </section>
 
-    <!-- Row 2: Actionable Recommendation Bar + 3 Clear Strategy Presets -->
-    <section class="action-strip">
-      <div class="smart-tip" id="smart-tip"></div>
-      <div class="action-strip-btns">
-        <button type="button" class="btn btn-primary btn-sm" id="btn-preset-safe" title="Zero visual change. Safe for Gmail, Apple Mail, and Outlook.">1. Safe Cleanup</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-preset-gaps" title="Safe cleanup plus removes empty blank spacer blocks. 0 words lost.">2. + Remove Blank Gaps</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-preset-b2c" title="Best for B2C (Gmail/iPhone): also removes heavy legacy Desktop Outlook fallback code.">3. + Skip Old Outlook</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-summary">Copy Notes</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-toggles">Reset</button>
+    <!-- Row 2: Big Human Advisor Tips Panel (Always Visible & Live for Any Uploaded HTML) -->
+    <section class="advisor-card" id="advisor-card" aria-label="Email advisor tips">
+      <div class="advisor-left">
+        <!-- Friendly Illustrated Email Marketer Face Avatar -->
+        <div class="advisor-avatar" aria-hidden="true">
+          <svg viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="44" cy="44" r="42" fill="#FFFCE8" stroke="#FFD300" stroke-width="2.5"/>
+            <!-- Soft hair back -->
+            <path d="M21 43C21 26 30 16 44 16C58 16 67 26 67 43L65 62C65 65 62 67 59 67H29C26 67 23 65 23 62L21 43Z" fill="#2A1F1D"/>
+            <!-- Forest green sweater shoulders -->
+            <path d="M16 82C18 67 28 61 44 61C60 61 70 67 72 82" fill="#228B22" stroke="#1A2B1E" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M36 62C39 67 49 67 52 62" stroke="#1A2B1E" stroke-width="2.2" stroke-linecap="round"/>
+            <!-- Neck -->
+            <rect x="38" y="54" width="12" height="11" rx="5" fill="#F2C8A8"/>
+            <!-- Ears -->
+            <circle cx="25" cy="44" r="4.5" fill="#F2C8A8"/>
+            <circle cx="63" cy="44" r="4.5" fill="#F2C8A8"/>
+            <!-- Face -->
+            <path d="M26 40C26 28 33 22 44 22C55 22 62 28 62 40C62 52 54 60 44 60C34 60 26 52 26 40Z" fill="#F7D3B6" stroke="#1A2B1E" stroke-width="2.2"/>
+            <!-- Hair bangs -->
+            <path d="M25 38C27 25 36 20 46 21C54 22 60 27 62 36C57 32 52 30 46 29C38 28 31 32 25 38Z" fill="#2A1F1D"/>
+            <!-- Warm eyes & eyebrows -->
+            <path d="M33 36.5C35 35 38 35 40 36.5" stroke="#2A1F1D" stroke-width="2" stroke-linecap="round"/>
+            <path d="M48 36.5C50 35 53 35 55 36.5" stroke="#2A1F1D" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="36.5" cy="41.5" r="2.6" fill="#1A2B1E"/>
+            <circle cx="51.5" cy="41.5" r="2.6" fill="#1A2B1E"/>
+            <circle cx="35.7" cy="40.6" r="0.9" fill="#FFFFFF"/>
+            <circle cx="50.7" cy="40.6" r="0.9" fill="#FFFFFF"/>
+            <!-- Soft blush -->
+            <ellipse cx="32.5" cy="46.5" rx="3.4" ry="1.9" fill="#E99A8B" fill-opacity="0.45"/>
+            <ellipse cx="55.5" cy="46.5" rx="3.4" ry="1.9" fill="#E99A8B" fill-opacity="0.45"/>
+            <!-- Friendly smile -->
+            <path d="M38.5 49.5C40.5 53 47.5 53 49.5 49.5" stroke="#1A2B1E" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <span class="advisor-name">Email Advisor</span>
+      </div>
+
+      <div class="advisor-content">
+        <div class="advisor-head-row">
+          <div class="advisor-headline" id="advisor-headline">Analyzing your email...</div>
+          <div class="advisor-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-preset-safe" title="Zero visual change. Safe for Gmail, Apple Mail, and Outlook.">1. Safe Cleanup</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-preset-gaps" title="Safe cleanup plus removes empty blank spacer blocks. 0 words lost.">2. + Remove Blank Gaps</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-preset-b2c" title="Best for B2C (Gmail/iPhone): also removes heavy legacy Desktop Outlook fallback code.">3. + Skip Old Outlook</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-summary">Copy Notes</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-toggles">Reset</button>
+          </div>
+        </div>
+        <div class="advisor-tips-grid" id="advisor-tips-list"></div>
       </div>
     </section>
 
@@ -143,8 +147,6 @@
         <div class="inspector-body">
           <!-- HOME VIEW: Big Breathable Category Cards -->
           <div class="category-home" id="panel-home">
-            <div class="compromise-card" id="compromise-card" hidden></div>
-
             <div class="home-intro">
               <strong>Choose a category to inspect</strong>
               <span>Click any card below to see its options and remove what you do not need.</span>
@@ -247,7 +249,7 @@
 
         <!-- Bottom Rail Footer -->
         <div class="rail-footer">
-          <button type="button" class="rail-link-btn" id="btn-toggle-compromise">How to compromise if still too big</button>
+          <span>Tip: Drag &amp; drop any <strong>.html</strong> file anywhere</span>
           <a href="https://github.com/kannaary" target="_blank" rel="noopener">by Elena Dragolici</a>
         </div>
       </aside>
