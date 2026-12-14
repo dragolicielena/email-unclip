@@ -279,7 +279,10 @@
     const w = parsePx(img.getAttribute("width"));
     const h = parsePx(img.getAttribute("height"));
     const src = (img.getAttribute("src") || "").toLowerCase();
-    if (src.includes("spacer") || src.includes("transparent") || (w > 0 && w <= 2) || (h > 0 && h <= 2)) {
+    if ((w > 0 && w <= 2) || (h > 0 && h <= 2)) {
+      return false;
+    }
+    if (/\b(spacer|blank|pixel|1x1)\b/i.test(src) && w <= 10 && h <= 10) {
       return false;
     }
     return true;
@@ -298,7 +301,16 @@
     const imgs = [...el.querySelectorAll("img")];
     if (imgs.some(isRealImage)) return false;
 
-    if (el.querySelector("a, button, input, hr")) return false;
+    if (el.querySelector("a, button, input, hr, svg, picture, video, canvas")) return false;
+
+    // Never treat visual background-image banners as empty spacers
+    const bgNodes = [el, ...el.querySelectorAll("[background], [style]")];
+    for (const node of bgNodes) {
+      if (node.getAttribute("background")) return false;
+      const nst = node.getAttribute("style") || "";
+      if (/background(-image)?\s*:[^;]*url\(/i.test(nst)) return false;
+    }
+
     const h = estimateSpacerHeight(el);
     return h >= 8;
   }
@@ -767,6 +779,34 @@
       });
     }
 
+    // 6. Strip HTML / MSO comments safely via DOM TreeWalker (never regex, so <!--[if !mso]><!--> can NEVER swallow email content)
+    if (o.stripComments || o.stripMsoComments) {
+      const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_COMMENT);
+      const commentNodes = [];
+      let cur = walker.nextNode();
+      while (cur) {
+        commentNodes.push(cur);
+        cur = walker.nextNode();
+      }
+      commentNodes.forEach((node) => {
+        const val = (node.nodeValue || "").trim();
+        const isMso = /^\[if\b|^<!\[endif\]|^\[endif\]/i.test(val);
+        if (isMso && o.stripMsoComments) {
+          // If this was a rare downlevel-hidden <!--[if !mso]>HTML<![endif]-->, preserve its inner HTML
+          const hiddenNotMso = val.match(/^\[if\s+!mso[^\]]*\]>([\s\S]+?)<!\[endif\]$/i);
+          if (hiddenNotMso && hiddenNotMso[1].trim() && !/^<!(-+)?$/.test(hiddenNotMso[1].trim())) {
+            const tpl = doc.createElement("template");
+            tpl.innerHTML = hiddenNotMso[1];
+            node.replaceWith(tpl.content);
+          } else {
+            node.remove();
+          }
+        } else if (!isMso && o.stripComments) {
+          node.remove();
+        }
+      });
+    }
+
     // Strip internal preview markers unless building the live preview iframe
     if (!previewMode) {
       doc
@@ -782,26 +822,12 @@
 
     let html = serializeDoc(doc, rawHtml);
 
-    // 6. Replace embedded base64 data:image blobs
+    // 7. Replace embedded base64 data:image blobs
     if (o.replaceBase64) {
       let b64Idx = 1;
       html = html.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/g, () => {
         return "https://your-cdn.com/hosted-email-asset-" + b64Idx++ + ".png";
       });
-    }
-
-    // 7. Strip HTML comments (keep MSO conditionals unless explicitly toggled)
-    if (o.stripMsoComments) {
-      // Unwrap <!--[if !mso]><!--> ... <!--<![endif]--> so non-Outlook HTML (Gmail/iPhone buttons & copy) is NEVER deleted
-      html = html.replace(
-        /<!--\[if\s+!mso[^\]]*\]>(?:<!-->)?([\s\S]*?)(?:<!--)?<!\[endif\]-->/gi,
-        "$1"
-      );
-      // Remove Outlook-only MSO conditional blocks
-      html = html.replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, "");
-    }
-    if (o.stripComments) {
-      html = html.replace(/<!--(?!\s*\[if|\s*<!\[endif)[\s\S]*?-->/gi, "");
     }
 
     // 8. Minify inter-tag whitespace & indentation
@@ -1158,10 +1184,25 @@
   }, true);
 <\/script>`;
 
-    if (rawPreviewHtml.includes("</body>")) {
-      return rawPreviewHtml.replace("</body>", highlightCss + "\n</body>");
+    if (/<\/body>/i.test(rawPreviewHtml)) {
+      const idx = rawPreviewHtml.toLowerCase().lastIndexOf("</body>");
+      return rawPreviewHtml.slice(0, idx) + highlightCss + "\n" + rawPreviewHtml.slice(idx);
     }
     return rawPreviewHtml + highlightCss;
+  }
+
+  function setIframeHtml(iframeKey, html) {
+    const oldFrame = els[iframeKey];
+    if (!oldFrame || !oldFrame.parentNode) return;
+    const fresh = document.createElement("iframe");
+    fresh.id = oldFrame.id;
+    fresh.className = oldFrame.className;
+    fresh.title = oldFrame.title;
+    const sandboxAttr = oldFrame.getAttribute("sandbox");
+    if (sandboxAttr !== null) fresh.setAttribute("sandbox", sandboxAttr);
+    fresh.srcdoc = html || "";
+    oldFrame.replaceWith(fresh);
+    els[iframeKey] = fresh;
   }
 
   function updateMetricsAndPreview() {
@@ -1249,8 +1290,11 @@
     // Update Cream Email Advisor Hero Card
     renderAdvisorPanel(cleanResult, a, remainingCodeFat, remainingSpace, remainingMso);
 
-    // Live Preview iframe
-    els.previewFrame.srcdoc = buildPreviewHtml(previewResult.html);
+    // Live Preview iframe (always mount fresh while visible so Chromium never blanks srcdoc after hidden toggle)
+    state.lastPreviewHtml = buildPreviewHtml(previewResult.html);
+    if (state.rightTab === "preview") {
+      setIframeHtml("previewFrame", state.lastPreviewHtml);
+    }
 
     // Update Test It tab badges and live client simulation
     renderTestLab();
@@ -1548,8 +1592,11 @@
 
   function processMsoConditionalsForOutlook(html) {
     let out = html || "";
-    // 1. Hide non-MSO blocks (<!--[if !mso]><!--> ... <!--<![endif]-->)
-    out = out.replace(/<!--\[if\s+!mso[^\]]*\]>(?:<!-->)?[\s\S]*?(?:<!--)?<!\[endif\]-->/gi, "");
+    // 1. Hide non-MSO blocks without ever crossing </head> or <body (protects against unclosed <head> conditionals)
+    out = out.replace(
+      /<!--\[if\s+!mso[^\]]*\]>(?:<!--\s*-->|<!-->)?(?:(?!(?:<\/head>|<body\b))[\s\S])*?(?:<!--)?<!\[endif\]-->/gi,
+      ""
+    );
     // 2. Unwrap positive Outlook MSO conditional blocks (MSO 9+ / Outlook 2007-2021)
     out = out.replace(
       /<!--\[if\s+(?!.*!mso)(?!.*\blte?\s+mso\s+[0-8]\b)[^\]]*\bmso\b[^\]]*\]>([\s\S]*?)<!\[endif\]-->/gi,
@@ -2053,14 +2100,14 @@
         audit.cleanBytes > GMAIL_CLIP_BYTES
           ? "Clipped live at 102 KB (scroll down to see the cut)"
           : "Full email renders cleanly under 102 KB";
-      els.testClientFrame.srcdoc = buildGmailSimulatedHtml(state.lastSlimHtml, audit);
+      setIframeHtml("testClientFrame", buildGmailSimulatedHtml(state.lastSlimHtml, audit));
     } else if (state.testMode === "outlook") {
       els.testSingleWrap.hidden = false;
       els.testCompareWrap.hidden = true;
       els.testChecksCard.innerHTML = renderChecksRows(audit.outlookChecks);
       els.testPreviewLabel.textContent = "Classic Windows Outlook (Word Engine)";
       els.testPreviewNote.textContent = "Runs MSO comments & VML, strips @media/gradients/<a> padding, and blocks SVG/base64";
-      els.testClientFrame.srcdoc = buildOutlookSimulatedHtml(state.lastSlimHtml, audit);
+      setIframeHtml("testClientFrame", buildOutlookSimulatedHtml(state.lastSlimHtml, audit));
     } else {
       els.testSingleWrap.hidden = true;
       els.testCompareWrap.hidden = false;
@@ -2092,8 +2139,8 @@
       els.compareOrigMeta.textContent = fmtKb(audit.origBytes);
       els.compareCleanMeta.textContent =
         fmtKb(audit.cleanBytes) + (savedBytes > 0 ? " (-" + pctSaved + "%)" : "");
-      els.testCompareOrig.srcdoc = state.rawHtml;
-      els.testCompareClean.srcdoc = state.lastSlimHtml;
+      setIframeHtml("testCompareOrig", state.rawHtml);
+      setIframeHtml("testCompareClean", state.lastSlimHtml);
     }
   }
 
@@ -2113,6 +2160,9 @@
     } else {
       els.viewDesktop.classList.toggle("is-active", state.viewport === "desktop");
       els.viewMobile.classList.toggle("is-active", state.viewport === "mobile");
+      if (state.lastPreviewHtml) {
+        setIframeHtml("previewFrame", state.lastPreviewHtml);
+      }
     }
   }
 
