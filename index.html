@@ -115,12 +115,14 @@
       </article>
     </section>
 
-    <!-- Row 2: Actionable Recommendation Bar + Composition Breakdown -->
+    <!-- Row 2: Actionable Recommendation Bar + 3 Clear Strategy Presets -->
     <section class="action-strip">
       <div class="smart-tip" id="smart-tip"></div>
       <div class="action-strip-btns">
-        <button type="button" class="btn btn-primary btn-sm" id="btn-safe-preset">Clean Safe Bloat</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Notes</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-preset-safe" title="Zero visual change. Safe for Gmail, Apple Mail, and Outlook.">1. Safe Cleanup</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-preset-gaps" title="Safe cleanup plus removes empty blank spacer blocks. 0 words lost.">2. + Remove Blank Gaps</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-preset-b2c" title="Best for B2C (Gmail/iPhone): also removes heavy legacy Desktop Outlook fallback code.">3. + Skip Old Outlook</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-summary">Copy Notes</button>
         <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-toggles">Reset</button>
       </div>
     </section>
@@ -205,7 +207,7 @@
             </div>
             <label class="switch-chip">
               <input type="checkbox" id="toggle-highlight-space" checked>
-              <span>Show Empty Space</span>
+              <span>Show &amp; Click to Remove Gaps</span>
             </label>
           </div>
           <div class="composition-mini">

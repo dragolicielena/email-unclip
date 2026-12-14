@@ -97,11 +97,23 @@
     return (bytes / 1024).toFixed(1) + " KB";
   }
 
-  function showToast(msg) {
-    els.toast.textContent = msg;
+  function showToast(msg, undoFn) {
+    if (typeof undoFn === "function") {
+      els.toast.innerHTML =
+        `<span>${escapeHtml(msg)}</span><button type="button" class="toast-undo-btn" id="toast-undo-action">Undo</button>`;
+      const undoBtn = document.getElementById("toast-undo-action");
+      if (undoBtn) {
+        undoBtn.addEventListener("click", () => {
+          undoFn();
+          els.toast.classList.remove("is-visible");
+        });
+      }
+    } else {
+      els.toast.textContent = msg;
+    }
     els.toast.classList.add("is-visible");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.remove("is-visible"), 2400);
+    toastTimer = setTimeout(() => els.toast.classList.remove("is-visible"), undoFn ? 4200 : 2400);
   }
 
   function escapeHtml(str) {
@@ -501,19 +513,32 @@
 
     directBlocks.forEach((el) => {
       if (isEmptySpacerElement(el)) {
+        const spBytes = byteSize(el.outerHTML);
         el.setAttribute("data-eu-id", "sp-" + spIndex++);
         el.setAttribute("data-eu-spacer", "1");
-        el.setAttribute("data-eu-spacer-label", "EMPTY SPACE · " + estimateSpacerHeight(el) + "px");
+        el.setAttribute(
+          "data-eu-spacer-label",
+          "EMPTY SPACE · " + estimateSpacerHeight(el) + "px · Click to remove (-" + fmtKb(spBytes) + ")"
+        );
         taggedSpacers.add(el);
       } else {
-        el.setAttribute("data-eu-id", "sec-" + secIndex++);
+        const secId = "sec-" + secIndex++;
+        const secBytes = byteSize(el.outerHTML);
+        const secName = inferSectionLabel(el, secIndex - 1);
+        el.setAttribute("data-eu-id", secId);
+        el.setAttribute("data-eu-section", "1");
+        el.setAttribute("data-eu-section-label", secName + " (" + fmtKb(secBytes) + ") · Click to hide");
         el.querySelectorAll("table, p").forEach((nested) => {
           if (taggedSpacers.has(nested)) return;
           if ([...taggedSpacers].some((sp) => sp.contains(nested))) return;
           if (isEmptySpacerElement(nested)) {
+            const nBytes = byteSize(nested.outerHTML);
             nested.setAttribute("data-eu-id", "sp-" + spIndex++);
             nested.setAttribute("data-eu-spacer", "1");
-            nested.setAttribute("data-eu-spacer-label", "EMPTY SPACE · " + estimateSpacerHeight(nested) + "px");
+            nested.setAttribute(
+              "data-eu-spacer-label",
+              "EMPTY SPACE · " + estimateSpacerHeight(nested) + "px · Click to remove (-" + fmtKb(nBytes) + ")"
+            );
             taggedSpacers.add(nested);
           }
         });
@@ -643,11 +668,15 @@
 
     // Strip internal preview markers unless building the live preview iframe
     if (!previewMode) {
-      doc.querySelectorAll("[data-eu-id], [data-eu-spacer], [data-eu-spacer-label]").forEach((el) => {
-        el.removeAttribute("data-eu-id");
-        el.removeAttribute("data-eu-spacer");
-        el.removeAttribute("data-eu-spacer-label");
-      });
+      doc
+        .querySelectorAll("[data-eu-id], [data-eu-spacer], [data-eu-spacer-label], [data-eu-section], [data-eu-section-label]")
+        .forEach((el) => {
+          el.removeAttribute("data-eu-id");
+          el.removeAttribute("data-eu-spacer");
+          el.removeAttribute("data-eu-spacer-label");
+          el.removeAttribute("data-eu-section");
+          el.removeAttribute("data-eu-section-label");
+        });
     }
 
     let html = serializeDoc(doc, rawHtml);
@@ -731,7 +760,7 @@
         key: "stripMsoComments",
         title: "Remove old Windows Outlook backup code",
         shortName: "Old Outlook code",
-        desc: "Extra fallback code for old desktop Outlook. Safe to remove if most of your list reads on Gmail or Apple Mail.",
+        desc: "B2C (mostly Gmail / iPhone): usually safe to remove. B2B (corporate Outlook desktop): keep so buttons and columns stay aligned.",
         bytes: Math.max(0, a.savings.stripMsoComments),
         caution: true,
       },
@@ -757,7 +786,9 @@
         .map((item) => {
           const checked = state.toggles[item.key];
           const tagClass = item.caution ? "savings-tag is-caution" : "savings-tag";
-          const badgeHtml = item.caution ? `<span class="caution-badge">Check Outlook</span>` : "";
+          const badgeHtml = item.caution
+            ? `<span class="caution-badge">B2C Safe · Keep for B2B Outlook</span>`
+            : `<span class="safe-badge">100% Safe</span>`;
           return (
             `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
             `<div class="toggle-left">` +
@@ -906,11 +937,35 @@
     box-shadow: 0 0 0 6px rgba(34, 139, 34, 0.16) !important;
     transition: outline-color 120ms ease !important;
   }
+  [data-eu-section="1"] {
+    position: relative !important;
+  }
+  [data-eu-section="1"]:hover {
+    outline: 2px dashed rgba(34, 139, 34, 0.55) !important;
+    outline-offset: 2px !important;
+  }
+  [data-eu-section="1"]:hover::before {
+    content: attr(data-eu-section-label);
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    z-index: 20;
+    background: #1A2B1E;
+    color: #FFFFFF;
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(26, 43, 30, 0.22);
+  }
   ${
     state.highlightNegativeSpace
       ? `
   [data-eu-spacer="1"] {
     position: relative !important;
+    cursor: pointer !important;
     outline: 1.5px dashed #C79F00 !important;
     background: repeating-linear-gradient(
       -45deg,
@@ -919,6 +974,10 @@
       rgba(255, 211, 0, 0.10) 8px,
       rgba(255, 211, 0, 0.10) 16px
     ) !important;
+  }
+  [data-eu-spacer="1"]:hover {
+    outline: 2px solid #C03221 !important;
+    background: rgba(255, 211, 0, 0.42) !important;
   }
   [data-eu-spacer="1"] td {
     background: transparent !important;
@@ -934,7 +993,7 @@
     font-family: ui-monospace, monospace;
     font-size: 10px;
     font-weight: 700;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
     white-space: nowrap;
     pointer-events: none;
@@ -959,6 +1018,25 @@
       }
     }
   });
+  document.addEventListener("click", function (e) {
+    var spacer = e.target.closest('[data-eu-spacer="1"]');
+    if (spacer) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.parent.postMessage({ type: "eu-remove-spacer", id: spacer.getAttribute("data-eu-id") }, "*");
+      return;
+    }
+    var section = e.target.closest('[data-eu-section="1"]');
+    if (section && !e.target.closest("a")) {
+      var rect = section.getBoundingClientRect();
+      // Only trigger hide when clicking the top-right badge zone so normal browsing does not hide accidentally
+      if (e.clientY <= rect.top + 30 && e.clientX >= rect.right - 260) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.parent.postMessage({ type: "eu-remove-section", id: section.getAttribute("data-eu-id") }, "*");
+      }
+    }
+  }, true);
 <\/script>`;
 
     if (rawPreviewHtml.includes("</body>")) {
@@ -1067,8 +1145,8 @@
       }
       els.smartTip.classList.remove("is-safe");
       els.smartTip.innerHTML = topMoves.length
-        ? `<strong>Quick fix:</strong> You are <strong>${overStr}</strong> over Gmail's 102 KB limit. Click <strong>Clean Safe Bloat</strong> or check ${topMoves.slice(0, 3).join(", ")} without deleting your content.`
-        : `<strong>Still ${overStr} over 102 KB:</strong> Check Step 3 (Your Email Sections) to trim your heaviest optional block.`;
+        ? `<strong>How to get under 102 KB (${overStr} over):</strong> Start with <strong>1. Safe Cleanup</strong> (100% identical look), then <strong>2. Remove Blank Gaps</strong> or click any yellow gap directly on the preview.`
+        : `<strong>Still ${overStr} over 102 KB:</strong> Open the <strong>Sections</strong> tab (or click the top-right badge on any preview block) to trim an optional block.`;
     } else {
       els.smartTip.classList.add("is-safe");
       els.smartTip.innerHTML =
@@ -1226,14 +1304,65 @@
     });
   });
 
-  document.getElementById("btn-safe-preset").addEventListener("click", () => {
+  // Listen for direct click-to-remove actions from inside the live email preview
+  window.addEventListener("message", (e) => {
+    if (!e.data || !e.data.type) return;
+    if (e.data.type === "eu-remove-spacer" && e.data.id) {
+      const id = e.data.id;
+      const sp = state.analysis && state.analysis.spacers.find((s) => s.id === id);
+      state.excludedSpacers.add(id);
+      renderAll();
+      showToast(
+        "Removed " + (sp ? sp.label + " (-" + fmtKb(sp.bytes) + ")" : "blank gap"),
+        () => {
+          state.excludedSpacers.delete(id);
+          renderAll();
+        }
+      );
+    } else if (e.data.type === "eu-remove-section" && e.data.id) {
+      const id = e.data.id;
+      const sec = state.analysis && state.analysis.sections.find((s) => s.id === id);
+      state.excludedSections.add(id);
+      renderAll();
+      showToast(
+        "Hid " + (sec ? sec.label + " (-" + fmtKb(sec.bytes) + ")" : "section"),
+        () => {
+          state.excludedSections.delete(id);
+          renderAll();
+        }
+      );
+    }
+  });
+
+  // 3 Clear Decision Presets (Safe -> + Blank Gaps -> + Skip Old Outlook)
+  document.getElementById("btn-preset-safe").addEventListener("click", () => {
+    state.toggles.pruneUnusedCss = true;
+    state.toggles.stripComments = true;
+    state.toggles.stripWhitespace = true;
+    state.toggles.stripEspAttrs = true;
+    renderAll();
+    showToast("1. Safe Cleanup applied (100% identical look, Outlook safe)");
+  });
+
+  document.getElementById("btn-preset-gaps").addEventListener("click", () => {
     state.toggles.pruneUnusedCss = true;
     state.toggles.stripComments = true;
     state.toggles.stripWhitespace = true;
     state.toggles.stripEspAttrs = true;
     state.toggles.collapseAllSpacers = true;
     renderAll();
-    showToast("Applied safe bloat + negative-space diet (0 words removed)");
+    showToast("2. Safe Cleanup + blank gaps removed (0 words lost)");
+  });
+
+  document.getElementById("btn-preset-b2c").addEventListener("click", () => {
+    state.toggles.pruneUnusedCss = true;
+    state.toggles.stripComments = true;
+    state.toggles.stripWhitespace = true;
+    state.toggles.stripEspAttrs = true;
+    state.toggles.collapseAllSpacers = true;
+    state.toggles.stripMsoComments = true;
+    renderAll();
+    showToast("3. B2C Max Slim applied (skipped old Desktop Outlook fallback code)");
   });
 
   document.getElementById("btn-reset-toggles").addEventListener("click", () => {
