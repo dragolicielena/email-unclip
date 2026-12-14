@@ -39,21 +39,29 @@
   };
 
   const els = {
-    statOriginal: document.getElementById("stat-original"),
+    statOriginalRef: document.getElementById("stat-original-ref"),
     statCurrent: document.getElementById("stat-current"),
-    statSaved: document.getElementById("stat-saved"),
+    statSavedKb: document.getElementById("stat-saved-kb"),
+    statSavedPct: document.getElementById("stat-saved-pct"),
+    kpiSizeBar: document.getElementById("kpi-size-bar"),
+    kpiSavedBar: document.getElementById("kpi-saved-bar"),
+    kpiSpaceBar: document.getElementById("kpi-space-bar"),
+    kpiSpaceKbTop: document.getElementById("kpi-space-kb-top"),
+    kpiSpaceCount: document.getElementById("kpi-space-count"),
+    kpiSpacePx: document.getElementById("kpi-space-px"),
+    kpiCopyBar: document.getElementById("kpi-copy-bar"),
+    contentNum: document.getElementById("content-integrity-num"),
     clipPill: document.getElementById("clip-status-pill"),
     contentPill: document.getElementById("content-integrity-pill"),
-    gaugeFill: document.getElementById("gauge-fill"),
-    gaugeCutoff: document.getElementById("gauge-cutoff"),
     unsubStatus: document.getElementById("unsub-status-text"),
     byteExact: document.getElementById("byte-exact-text"),
     compBar: document.getElementById("composition-bar"),
     compLegend: document.getElementById("composition-legend"),
-    layerCodeKb: document.getElementById("layer-code-kb"),
+    tabBadgeClutter: document.getElementById("tab-badge-clutter"),
+    tabBadgeSpace: document.getElementById("tab-badge-space"),
+    tabBadgeSections: document.getElementById("tab-badge-sections"),
     layerSpaceKb: document.getElementById("layer-space-kb"),
     layerBase64Kb: document.getElementById("layer-base64-kb"),
-    layerSectionsCount: document.getElementById("layer-sections-count"),
     codeFatList: document.getElementById("code-fat-list"),
     codeAlreadyClean: document.getElementById("code-already-clean"),
     smartTip: document.getElementById("smart-tip"),
@@ -73,6 +81,7 @@
     viewMobile: document.getElementById("view-mobile"),
     dropZone: document.getElementById("drop-zone"),
     fileInput: document.getElementById("file-input"),
+    uploadTrigger: document.getElementById("btn-upload-trigger"),
     pasteModal: document.getElementById("paste-modal"),
     pasteTextarea: document.getElementById("paste-textarea"),
     toast: document.getElementById("toast"),
@@ -738,7 +747,7 @@
     });
 
     const totalPossible = actionable.reduce((sum, item) => sum + item.bytes, 0);
-    els.layerCodeKb.textContent = fmtKb(totalPossible) + " available";
+    els.tabBadgeClutter.textContent = fmtKb(totalPossible);
 
     if (!actionable.length) {
       els.codeFatList.innerHTML =
@@ -772,7 +781,8 @@
   }
 
   function renderNegativeSpaceControls(a) {
-    els.layerSpaceKb.textContent = fmtKb(a.totalSpacerBytes) + " · " + a.totalSpacerHeight + "px";
+    els.layerSpaceKb.textContent = fmtKb(a.totalSpacerBytes);
+    els.tabBadgeSpace.textContent = String(a.spacers.length);
 
     const negItems = [
       {
@@ -860,7 +870,7 @@
   }
 
   function renderSectionHierarchy(a) {
-    els.layerSectionsCount.textContent = a.sections.length + " sections";
+    els.tabBadgeSections.textContent = String(a.sections.length);
     if (!a.sections.length) {
       els.sectionsList.innerHTML = `<div class="hier-item"><span class="hier-name">No multi-section table layout detected.</span></div>`;
       return;
@@ -977,46 +987,66 @@
     const saved = Math.max(0, orig - curr);
     const savedPct = orig ? Math.round((saved / orig) * 100) : 0;
 
-    els.statOriginal.textContent = fmtKb(orig);
+    // KPI 1: Email Size vs 102 KB
     els.statCurrent.textContent = fmtKb(curr);
-    els.statSaved.textContent = saved > 0 ? "-" + fmtKb(saved) + " (" + savedPct + "%)" : "0.0 KB (0%)";
-    els.byteExact.textContent = curr.toLocaleString() + " / " + GMAIL_CLIP_BYTES.toLocaleString() + " bytes";
-
-    // Clip status & gauge
-    const maxScale = Math.max(GMAIL_CLIP_BYTES * 1.35, orig * 1.05);
-    const fillPct = Math.min(100, (curr / maxScale) * 100);
-    const cutoffPct = Math.min(96, (GMAIL_CLIP_BYTES / maxScale) * 100);
-    els.gaugeFill.style.width = fillPct.toFixed(1) + "%";
-    els.gaugeCutoff.style.left = cutoffPct.toFixed(1) + "%";
-
-    els.gaugeFill.classList.remove("is-warn", "is-danger");
+    els.statOriginalRef.textContent = "from " + fmtKb(orig);
+    const sizeBarPct = Math.min(100, (curr / GMAIL_CLIP_BYTES) * 100);
+    els.kpiSizeBar.style.width = sizeBarPct.toFixed(1) + "%";
+    els.kpiSizeBar.classList.remove("is-green", "is-canary", "is-danger");
     els.clipPill.classList.remove("is-safe", "is-warn", "is-danger");
 
     const diffBytes = curr - GMAIL_CLIP_BYTES;
     if (curr > GMAIL_CLIP_BYTES) {
-      els.gaugeFill.classList.add("is-danger");
+      els.kpiSizeBar.classList.add("is-danger");
       els.clipPill.classList.add("is-danger");
-      els.clipPill.textContent = "Gmail Clips (+" + fmtKb(diffBytes) + " over)";
+      els.clipPill.textContent = "+" + fmtKb(diffBytes) + " over clip";
       els.previewClipBanner.hidden = false;
       els.previewClipDetail.textContent =
-        "Currently " + fmtKb(diffBytes) + " over the 102 KB limit. Toggle safe code fat or negative space on the left to unclip.";
+        "Currently " + fmtKb(diffBytes) + " over 102 KB. Click Clean Safe Bloat or check Clutter / Empty Space on the left.";
     } else if (curr >= WARN_BYTES) {
-      els.gaugeFill.classList.add("is-warn");
+      els.kpiSizeBar.classList.add("is-canary");
       els.clipPill.classList.add("is-warn");
-      els.clipPill.textContent = "Close to Limit (" + fmtKb(Math.abs(diffBytes)) + " buffer)";
+      els.clipPill.textContent = fmtKb(Math.abs(diffBytes)) + " buffer";
       els.previewClipBanner.hidden = true;
     } else {
+      els.kpiSizeBar.classList.add("is-green");
       els.clipPill.classList.add("is-safe");
-      els.clipPill.textContent = "Safe from Clipping (" + fmtKb(Math.abs(diffBytes)) + " under)";
+      els.clipPill.textContent = "Safe (" + fmtKb(Math.abs(diffBytes)) + " under)";
       els.previewClipBanner.hidden = true;
     }
 
-    // Word integrity check
+    // KPI 2: Space Saved
+    els.statSavedKb.textContent = saved > 0 ? "-" + fmtKb(saved) : "0.0 KB";
+    els.statSavedPct.textContent = savedPct + "% lighter";
+    els.kpiSavedBar.style.width = Math.min(100, savedPct).toFixed(1) + "%";
+    els.byteExact.textContent = curr.toLocaleString() + " / " + GMAIL_CLIP_BYTES.toLocaleString() + " bytes";
+
+    // KPI 3: Empty Space & Gaps
+    const remainingSpacers = state.toggles.collapseAllSpacers
+      ? []
+      : a.spacers.filter((sp) => !state.excludedSpacers.has(sp.id));
+    const remainingSpacerPx = remainingSpacers.reduce((sum, sp) => sum + sp.heightPx, 0);
+    const remainingSpacerBytes = remainingSpacers.reduce((sum, sp) => sum + sp.bytes, 0);
+    const spaceBarPct = a.spacers.length
+      ? Math.round((remainingSpacers.length / a.spacers.length) * 100)
+      : 0;
+    els.kpiSpaceCount.textContent = remainingSpacers.length + (remainingSpacers.length === 1 ? " gap" : " gaps");
+    els.kpiSpacePx.textContent = remainingSpacerPx + "px height";
+    els.kpiSpaceKbTop.textContent = fmtKb(remainingSpacerBytes);
+    els.layerSpaceKb.textContent = fmtKb(remainingSpacerBytes);
+    els.kpiSpaceBar.style.width = spaceBarPct + "%";
+
+    // KPI 4: Copy & Unsubscribe Integrity
     const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
+    const keptPct = a.originalWords
+      ? Math.max(0, Math.round(((a.originalWords - wordsRemoved) / a.originalWords) * 100))
+      : 100;
+    els.contentNum.textContent = keptPct + "%";
+    els.kpiCopyBar.style.width = keptPct + "%";
     els.contentPill.textContent =
       wordsRemoved === 0
-        ? "0 words of copy removed"
-        : wordsRemoved + " words hidden (" + cleanResult.stats.removedSectionCount + " section)";
+        ? "0 words lost"
+        : wordsRemoved + " words hidden";
 
     // Plain-English Smart Recommendation Banner
     els.smartTip.hidden = false;
@@ -1313,13 +1343,24 @@
     reader.readAsText(file);
   }
 
-  els.dropZone.addEventListener("click", () => els.fileInput.click());
-  els.dropZone.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      els.fileInput.click();
-    }
+  // Inspector Tabs (Clutter / Empty Space / Sections)
+  document.querySelectorAll(".inspector-tabs .tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-tab");
+      document.querySelectorAll(".inspector-tabs .tab-btn").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      ["clutter", "space", "sections"].forEach((id) => {
+        const panel = document.getElementById("panel-" + id);
+        if (panel) panel.hidden = id !== target;
+      });
+    });
   });
+
+  // Upload trigger & Drag-and-drop onto workspace
+  els.uploadTrigger.addEventListener("click", () => els.fileInput.click());
   els.fileInput.addEventListener("change", () => {
     if (els.fileInput.files && els.fileInput.files[0]) {
       handleFile(els.fileInput.files[0]);

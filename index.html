@@ -3,201 +3,231 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>email-unclip | HTML Email Weight Hierarchy &amp; Negative-Space Stripper</title>
-  <meta name="description" content="See what is bloating your HTML email (unused CSS, ESP metadata, negative space, and heavy sections) and slim it under Gmail's 102 KB clip limit without cutting real content. 100% client-side.">
+  <title>email-unclip | Email Weight &amp; Space Dashboard</title>
+  <meta name="description" content="A Brevo-clean, 100% browser-local dashboard that maps what is bloating your HTML email (unused styles, Outlook backup code, blank gaps, and heavy sections) and slims it under Gmail's 102 KB clip limit without losing content.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="shell topbar-inner">
-      <div class="brand-group">
+  <!-- Compact SaaS App Header -->
+  <header class="app-header">
+    <div class="app-shell header-inner">
+      <div class="header-left">
         <a class="brand-mark" href="index.html">
           <span class="brand-dot" aria-hidden="true"></span>
           <span>email-unclip</span>
         </a>
-        <span class="privacy-pill" title="Everything runs in your browser. Zero HTML is ever uploaded to a server.">100% Browser-Local · Zero Upload</span>
+        <span class="header-sep" aria-hidden="true"></span>
+        <span class="header-tagline">Email Weight &amp; Space Studio</span>
+        <span class="privacy-pill" title="Runs 100% locally in your browser. Zero HTML is ever uploaded.">100% Local · Zero Upload</span>
       </div>
-      <div class="topbar-actions">
-        <button type="button" class="btn btn-outline btn-sm" id="btn-load-sample">Load 131 KB Sample</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-open-paste">Paste / Upload HTML</button>
-        <a class="nav-ext" href="https://github.com/kannaary" target="_blank" rel="noopener">by Elena Dragolici</a>
+
+      <div class="header-actions">
+        <input type="file" id="file-input" accept=".html,.htm,.eml,text/html" hidden>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-load-sample">Sample (131 KB)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-upload-trigger">Upload .html</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-paste">Paste HTML</button>
+        <span class="header-sep" aria-hidden="true"></span>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-download-html">Download</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-copy-html">Copy Clean HTML</button>
       </div>
     </div>
   </header>
 
-  <main class="shell main-wrap">
-    <!-- Compact Intro Strip -->
-    <section class="intro-bar">
-      <div>
-        <h1>See what bloats your email. <span class="hl">Cut the fat, keep the content.</span></h1>
-        <p class="intro-sub">
-          Maps your HTML email's exact byte hierarchy, highlights negative-space spacer rows, and strips invisible builder bloat under Gmail's <strong>102 KB</strong> clipping limit without deleting your copy.
-        </p>
-      </div>
-      <div class="quick-drop" id="drop-zone" tabindex="0" role="button" aria-label="Drop an HTML email file or click to upload">
-        <input type="file" id="file-input" accept=".html,.htm,.eml,text/html" hidden>
-        <span class="quick-drop-title">Drop an .html file here</span>
-        <span class="quick-drop-hint">or click to browse · nothing leaves your browser</span>
+  <main class="app-shell dashboard-wrap">
+    <!-- Row 1: 4 Brevo-Style KPI Metric Cards -->
+    <section class="kpi-grid" aria-label="Email health overview">
+      <!-- KPI 1: Email Size vs 102 KB -->
+      <article class="kpi-card">
+        <div class="kpi-bar-head">
+          <span>0 KB</span>
+          <span>102 KB Limit</span>
+        </div>
+        <div class="kpi-bar-track">
+          <div class="kpi-bar-fill is-danger" id="kpi-size-bar" style="width:100%"></div>
+        </div>
+        <div class="kpi-main">
+          <strong class="kpi-number" id="stat-current">0.0 KB</strong>
+          <span class="kpi-delta" id="stat-original-ref">from 0.0 KB</span>
+        </div>
+        <div class="kpi-foot">
+          <span class="kpi-label">Current email size</span>
+          <span class="status-dot-pill is-danger" id="clip-status-pill">Checking...</span>
+        </div>
+      </article>
+
+      <!-- KPI 2: Space Saved -->
+      <article class="kpi-card">
+        <div class="kpi-bar-head">
+          <span>0%</span>
+          <span>100%</span>
+        </div>
+        <div class="kpi-bar-track">
+          <div class="kpi-bar-fill is-green" id="kpi-saved-bar" style="width:0%"></div>
+        </div>
+        <div class="kpi-main">
+          <strong class="kpi-number is-green" id="stat-saved-kb">0.0 KB</strong>
+          <span class="kpi-delta" id="stat-saved-pct">0% lighter</span>
+        </div>
+        <div class="kpi-foot">
+          <span class="kpi-label">Weight removed</span>
+          <span class="kpi-sub-meta" id="byte-exact-text">0 / 104,448 bytes</span>
+        </div>
+      </article>
+
+      <!-- KPI 3: Empty Space & Gaps -->
+      <article class="kpi-card">
+        <div class="kpi-bar-head">
+          <span>Blank gaps</span>
+          <span id="kpi-space-kb-top">0.0 KB</span>
+        </div>
+        <div class="kpi-bar-track">
+          <div class="kpi-bar-fill is-canary" id="kpi-space-bar" style="width:0%"></div>
+        </div>
+        <div class="kpi-main">
+          <strong class="kpi-number" id="kpi-space-count">0 gaps</strong>
+          <span class="kpi-delta" id="kpi-space-px">0px height</span>
+        </div>
+        <div class="kpi-foot">
+          <span class="kpi-label">Negative space found</span>
+          <span class="kpi-sub-meta" id="layer-space-kb">0.0 KB</span>
+        </div>
+      </article>
+
+      <!-- KPI 4: Content & Unsubscribe Safety -->
+      <article class="kpi-card">
+        <div class="kpi-bar-head">
+          <span>Copy integrity</span>
+          <span id="kpi-unsub-tag">Unsubscribe check</span>
+        </div>
+        <div class="kpi-bar-track">
+          <div class="kpi-bar-fill is-green" id="kpi-copy-bar" style="width:100%"></div>
+        </div>
+        <div class="kpi-main">
+          <strong class="kpi-number" id="content-integrity-num">100%</strong>
+          <span class="kpi-delta" id="content-integrity-pill">0 words lost</span>
+        </div>
+        <div class="kpi-foot">
+          <span class="kpi-label" id="unsub-status-text">Checking unsubscribe placement...</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 2: Actionable Recommendation Bar + Composition Breakdown -->
+    <section class="action-strip">
+      <div class="smart-tip" id="smart-tip"></div>
+      <div class="action-strip-btns">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-safe-preset">Clean Safe Bloat</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Notes</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-toggles">Reset</button>
       </div>
     </section>
 
-    <!-- Live 102 KB Diet Meter + Export Bar -->
-    <section class="diet-card" aria-label="Email size and clipping status">
-      <div class="diet-top">
-        <div class="diet-metrics">
-          <div class="metric-block">
-            <span class="metric-label">Original</span>
-            <strong class="metric-val" id="stat-original">0.0 KB</strong>
-          </div>
-          <span class="metric-arrow" aria-hidden="true">&rarr;</span>
-          <div class="metric-block">
-            <span class="metric-label">After Diet</span>
-            <strong class="metric-val metric-current" id="stat-current">0.0 KB</strong>
-          </div>
-          <div class="metric-block metric-saved-wrap">
-            <span class="metric-label">Saved</span>
-            <strong class="metric-val metric-saved" id="stat-saved">0.0 KB (0%)</strong>
-          </div>
-          <div class="clip-pill" id="clip-status-pill">Checking...</div>
-          <div class="content-pill" id="content-integrity-pill">0 words removed</div>
+    <!-- Row 3: Framed Brevo-Style Split Dashboard Window -->
+    <section class="workspace-frame" id="drop-zone">
+      <!-- Left Inspector Pane (Tabbed like Brevo's Builder) -->
+      <aside class="inspector-pane" aria-label="Cleanup inspector">
+        <div class="inspector-tabs" role="tablist">
+          <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="clutter">
+            <span>Clutter</span>
+            <span class="tab-pill" id="tab-badge-clutter">0 KB</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="space">
+            <span>Empty Space</span>
+            <span class="tab-pill" id="tab-badge-space">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="sections">
+            <span>Sections</span>
+            <span class="tab-pill" id="tab-badge-sections">0</span>
+          </button>
         </div>
 
-        <div class="diet-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Notes</button>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-download-html">Download .html</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-html">Copy Clean HTML</button>
-        </div>
-      </div>
-
-      <!-- Plain-English Smart Recommendation -->
-      <div class="smart-tip" id="smart-tip" hidden></div>
-
-      <!-- 102 KB Gauge -->
-      <div class="gauge-wrap">
-        <div class="gauge-track">
-          <div class="gauge-fill" id="gauge-fill" style="width:0%"></div>
-          <div class="gauge-cutoff" id="gauge-cutoff" style="left:75%" title="Gmail 102 KB Clip Limit (104,448 bytes)">
-            <span>102 KB Gmail Limit</span>
-          </div>
-        </div>
-        <div class="gauge-meta">
-          <span id="unsub-status-text">Checking unsubscribe placement...</span>
-          <span id="byte-exact-text">0 bytes</span>
-        </div>
-      </div>
-
-      <!-- Proportional Composition Bar -->
-      <div class="composition-wrap">
-        <div class="composition-bar" id="composition-bar" aria-label="HTML weight composition"></div>
-        <div class="composition-legend" id="composition-legend"></div>
-      </div>
-    </section>
-
-    <!-- Main 2-Column Workbench -->
-    <section class="workbench">
-      <!-- LEFT: Hierarchy & Pick-What-to-Remove Controls -->
-      <div class="panel controls-panel">
-        <div class="panel-head">
-          <h2>What Is Taking Up Space</h2>
-          <div class="panel-head-actions">
-            <button type="button" class="btn btn-primary btn-xs" id="btn-safe-preset">Clean Safe Bloat</button>
-            <button type="button" class="link-btn" id="btn-reset-toggles">Reset</button>
-          </div>
-        </div>
-
-        <!-- Step 1: Invisible Clutter -->
-        <div class="layer-card">
-          <div class="layer-head">
-            <div>
-              <span class="layer-kicker">Step 1 · Safe to remove, looks identical</span>
-              <h3>Invisible Clutter</h3>
+        <div class="inspector-body">
+          <!-- TAB 1: Invisible Clutter + Pasted Images -->
+          <div class="tab-panel is-active" id="panel-clutter" role="tabpanel">
+            <div class="tab-intro">
+              <strong>Safe invisible cleanup</strong>
+              <span>Unchecked items below add weight without improving what subscribers see.</span>
             </div>
-            <span class="layer-total" id="layer-code-kb">0.0 KB</span>
-          </div>
-          <div class="toggle-list" id="code-fat-list"></div>
-          <p class="already-clean-note" id="code-already-clean" hidden></p>
-        </div>
+            <div class="toggle-list" id="code-fat-list"></div>
+            <p class="already-clean-note" id="code-already-clean" hidden></p>
 
-        <!-- Step 2: Empty Space & Tall Gaps -->
-        <div class="layer-card">
-          <div class="layer-head">
-            <div>
-              <span class="layer-kicker">Step 2 · Blank gaps between blocks</span>
-              <h3>Empty Space &amp; Tall Gaps</h3>
+            <!-- Pasted Base64 Images (shown only if found) -->
+            <div class="sub-card" id="base64-card" hidden>
+              <div class="sub-card-head">
+                <strong>Images pasted inside code</strong>
+                <span class="mini-pill is-danger" id="layer-base64-kb">0.0 KB</span>
+              </div>
+              <div class="toggle-list" id="base64-list"></div>
             </div>
-            <span class="layer-total" id="layer-space-kb">0.0 KB · 0px</span>
           </div>
-          <div class="toggle-list" id="neg-space-toggles"></div>
-          <div class="sub-list-head" id="spacer-items-head" hidden>
-            <span>Blank gaps found (hover to spot on the right)</span>
-            <span id="spacer-count-badge">0 found</span>
-          </div>
-          <div class="hierarchy-list" id="spacer-items-list"></div>
-        </div>
 
-        <!-- Heavy Embedded Images (visible only if detected) -->
-        <div class="layer-card" id="base64-card" hidden>
-          <div class="layer-head">
-            <div>
-              <span class="layer-kicker">Quick Win · Heavy Embedded Images</span>
-              <h3>Images Pasted Inside Code</h3>
+          <!-- TAB 2: Empty Space & Tall Gaps -->
+          <div class="tab-panel" id="panel-space" role="tabpanel" hidden>
+            <div class="tab-intro">
+              <strong>Blank gaps &amp; spacer blocks</strong>
+              <span>Hover any gap below to spot it in Canary Yellow on the right.</span>
             </div>
-            <span class="layer-total" id="layer-base64-kb">0.0 KB</span>
-          </div>
-          <div class="toggle-list" id="base64-list"></div>
-        </div>
-
-        <!-- Step 3: Your Sections Ranked Heaviest -> Lightest -->
-        <div class="layer-card">
-          <div class="layer-head">
-            <div>
-              <span class="layer-kicker">Step 3 · Heaviest to lightest</span>
-              <h3>Your Email Sections</h3>
+            <div class="toggle-list" id="neg-space-toggles"></div>
+            <div class="sub-list-head" id="spacer-items-head" hidden>
+              <span>Detected blank gaps</span>
+              <span id="spacer-count-badge">0 found</span>
             </div>
-            <span class="layer-total" id="layer-sections-count">0 sections</span>
+            <div class="hierarchy-list" id="spacer-items-list"></div>
           </div>
-          <p class="layer-hint">
-            Hover any section to highlight it in the preview. Only uncheck a section if Steps 1 and 2 are not enough.
-          </p>
-          <div class="hierarchy-list" id="sections-list"></div>
-        </div>
-      </div>
 
-      <!-- RIGHT: Live Preview + Negative Space Overlay + AI Summary -->
-      <div class="panel preview-panel">
-        <div class="preview-toolbar">
-          <div class="seg-group" role="group" aria-label="Preview viewport">
-            <button type="button" class="seg-btn is-active" id="view-desktop">Desktop 600px</button>
-            <button type="button" class="seg-btn" id="view-mobile">Mobile 375px</button>
+          <!-- TAB 3: Your Email Sections Ranked Heaviest -> Lightest -->
+          <div class="tab-panel" id="panel-sections" role="tabpanel" hidden>
+            <div class="tab-intro">
+              <strong>Sections ranked heaviest first</strong>
+              <span>Hover to highlight on the preview. Only uncheck a block if clutter &amp; blank gaps are not enough.</span>
+            </div>
+            <div class="hierarchy-list" id="sections-list"></div>
           </div>
-          <div class="preview-checks">
+        </div>
+
+        <!-- Bottom Drag-and-Drop Hint inside Left Rail -->
+        <div class="rail-footer">
+          <span>Tip: Drag &amp; drop any <strong>.html</strong> file anywhere on this dashboard</span>
+          <a href="https://github.com/kannaary" target="_blank" rel="noopener">by Elena Dragolici</a>
+        </div>
+      </aside>
+
+      <!-- Right Canvas Pane (Brevo-Style Preview Studio) -->
+      <div class="canvas-pane">
+        <div class="canvas-bar">
+          <div class="canvas-bar-left">
+            <div class="seg-group" role="group" aria-label="Preview size">
+              <button type="button" class="seg-btn is-active" id="view-desktop">Desktop 600px</button>
+              <button type="button" class="seg-btn" id="view-mobile">Mobile 375px</button>
+            </div>
             <label class="switch-chip">
               <input type="checkbox" id="toggle-highlight-space" checked>
-              <span>Highlight Negative Space</span>
+              <span>Show Empty Space</span>
             </label>
+          </div>
+          <div class="composition-mini">
+            <div class="composition-bar" id="composition-bar" aria-label="Email composition"></div>
+            <div class="composition-legend" id="composition-legend"></div>
           </div>
         </div>
 
-        <!-- Compact AI Summary Guardrail -->
+        <!-- Compact AI Inbox Preview Bar -->
         <div class="ai-strip">
-          <div class="ai-strip-label">
-            <span class="ai-badge">AI Inbox Preview</span>
-            <span class="ai-strip-sub">First visible ~18 words read by Apple Intelligence / Gmail Gemini:</span>
-          </div>
+          <span class="ai-badge">AI Inbox Summary</span>
           <p class="ai-strip-text" id="ai-summary-text">Loading...</p>
         </div>
 
         <!-- Clip Warning Banner (only shown if > 102 KB) -->
         <div class="clip-banner" id="preview-clip-banner" hidden>
           <strong>Gmail clips this email at 102 KB.</strong>
-          <span id="preview-clip-detail">Check safe bloat or negative-space options on the left to bring it under 102 KB.</span>
+          <span id="preview-clip-detail"></span>
         </div>
 
-        <!-- Sandboxed Email Frame -->
-        <div class="iframe-stage" id="iframe-stage">
+        <!-- Dotted SaaS Canvas Stage -->
+        <div class="canvas-stage" id="iframe-stage">
           <iframe
             id="email-preview-frame"
             class="preview-frame is-desktop"
@@ -217,7 +247,7 @@
         <button type="button" class="close-btn" id="btn-close-modal" aria-label="Close">&times;</button>
       </div>
       <p class="modal-sub">
-        Export HTML from Stripo, Klaviyo, HubSpot, Mailchimp, or BeeFree and paste it below. Everything stays 100% inside your browser.
+        Export HTML from Stripo, Klaviyo, HubSpot, Brevo, or Mailchimp and paste it here. Everything stays 100% inside your browser.
       </p>
       <textarea id="paste-textarea" rows="12" placeholder="<!DOCTYPE html>... paste raw email HTML here"></textarea>
       <div class="modal-foot">
