@@ -36,6 +36,8 @@
     showCompromiseManual: false,
     activeCategory: null, // null = Home Big Cards | "hierarchy" | "clutter" | "space" | "sections"
     viewport: "desktop",
+    rightTab: "preview", // "preview" | "test"
+    testMode: "gmail", // "gmail" | "outlook" | "compare"
     lastSlimHtml: "",
     lastResult: null,
     lastMatchedTips: new Map(),
@@ -84,9 +86,29 @@
     base64List: document.getElementById("base64-list"),
     sectionsList: document.getElementById("sections-list"),
     previewFrame: document.getElementById("email-preview-frame"),
+    iframeStage: document.getElementById("iframe-stage"),
+    gapToggleWrap: document.getElementById("gap-toggle-wrap"),
     toggleHighlightSpace: document.getElementById("toggle-highlight-space"),
     viewDesktop: document.getElementById("view-desktop"),
     viewMobile: document.getElementById("view-mobile"),
+    btnTestIt: document.getElementById("btn-test-it"),
+    testItDot: document.getElementById("test-it-dot"),
+    testStage: document.getElementById("test-stage"),
+    btnExitTest: document.getElementById("btn-exit-test"),
+    badgeTestGmail: document.getElementById("badge-test-gmail"),
+    badgeTestOutlook: document.getElementById("badge-test-outlook"),
+    badgeTestCompare: document.getElementById("badge-test-compare"),
+    testChecksCard: document.getElementById("test-checks-card"),
+    testSingleWrap: document.getElementById("test-single-wrap"),
+    testPreviewLabel: document.getElementById("test-preview-label"),
+    testPreviewNote: document.getElementById("test-preview-note"),
+    testClientFrame: document.getElementById("test-client-frame"),
+    testCompareWrap: document.getElementById("test-compare-wrap"),
+    testCompareOrig: document.getElementById("test-compare-orig"),
+    testCompareClean: document.getElementById("test-compare-clean"),
+    compareOrigMeta: document.getElementById("compare-orig-meta"),
+    compareCleanMeta: document.getElementById("compare-clean-meta"),
+    btnCopyOpenMinty: document.getElementById("btn-copy-open-minty"),
     dropZone: document.getElementById("drop-zone"),
     fileInput: document.getElementById("file-input"),
     uploadTrigger: document.getElementById("btn-upload-trigger"),
@@ -302,9 +324,27 @@
   const PRESERVE_SELECTOR_RE =
     /(ExternalClass|ReadMsgBody|yshortcuts|apple|ogsc|ogsb|mso|hover|focus|active|visited|before|after|media|webkit|moz|\[data-)/i;
 
-  function pruneUnusedStyleContent(cssText, doc) {
+  function extractMsoIdentifiers(rawHtml) {
+    const blocks = (rawHtml || "").match(/<!--\[if[\s\S]*?<!\[endif\]-->/gi) || [];
+    const joined = blocks.join(" ");
+    const tokens = new Set();
+    const classMatches = joined.matchAll(/class\s*=\s*["']([^"']+)["']/gi);
+    for (const m of classMatches) {
+      m[1].split(/\s+/).forEach((c) => {
+        if (c) tokens.add("." + c);
+      });
+    }
+    const idMatches = joined.matchAll(/id\s*=\s*["']([^"']+)["']/gi);
+    for (const m of idMatches) {
+      if (m[1]) tokens.add("#" + m[1]);
+    }
+    return tokens;
+  }
+
+  function pruneUnusedStyleContent(cssText, doc, rawHtml) {
     let removedRules = 0;
     let savedBytes = 0;
+    const msoTokens = extractMsoIdentifiers(rawHtml);
 
     // Split top-level blocks while preserving @media / @font-face / @keyframes intact
     const output = [];
@@ -373,6 +413,11 @@
       const keptSelectors = selectors.filter((sel) => {
         if (PRESERVE_SELECTOR_RE.test(sel)) return true;
         if (/^(html|body|\*|table|td|tr|th|img|a|p|h1|h2|h3|h4|div|span)$/i.test(sel)) return true;
+        if (msoTokens.size > 0) {
+          for (const tok of msoTokens) {
+            if (sel.includes(tok)) return true;
+          }
+        }
         try {
           return Boolean(doc.querySelector(sel));
         } catch (_) {
@@ -657,7 +702,7 @@
     // 4. Prune unused CSS rules inside <style>
     if (o.pruneUnusedCss) {
       doc.querySelectorAll("style").forEach((styleEl) => {
-        const res = pruneUnusedStyleContent(styleEl.textContent || "", doc);
+        const res = pruneUnusedStyleContent(styleEl.textContent || "", doc, rawHtml);
         styleEl.textContent = res.css;
         removedCssRules += res.removedRules;
       });
@@ -1156,6 +1201,433 @@
 
     // Live Preview iframe
     els.previewFrame.srcdoc = buildPreviewHtml(previewResult.html);
+
+    // Update Test It tab badges and live client simulation
+    renderTestLab();
+  }
+
+  /* ---------- Gmail & Outlook Compatibility Simulator (Test It Tab) ---------- */
+
+  const GMAIL_STYLE_LIMIT_BYTES = 16384; // 16 KB exact
+  const GMAIL_HEADROOM_SAFE_BYTES = 87040; // 85 KB (leaves headroom for ESP tracking)
+
+  function sliceByUtf8Bytes(str, maxBytes) {
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode(str || "");
+    if (bytes.length <= maxBytes) return { text: str || "", clipped: false };
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    let cut = decoder.decode(bytes.slice(0, maxBytes));
+    const lastOpen = cut.lastIndexOf("<");
+    const lastClose = cut.lastIndexOf(">");
+    if (lastOpen > lastClose) {
+      cut = cut.slice(0, lastOpen);
+    }
+    return { text: cut, clipped: true };
+  }
+
+  function runClientCompatibilityAudit(origHtml, cleanHtml) {
+    const cleanBytes = byteSize(cleanHtml);
+    const origBytes = byteSize(origHtml);
+    const cleanDoc = parseHtmlDoc(cleanHtml);
+
+    // --- Gmail checks ---
+    const styleBlocks = [...cleanDoc.querySelectorAll("style")];
+    const styleBytes = styleBlocks.reduce((sum, s) => sum + byteSize(s.textContent || ""), 0);
+    const base64Count = (cleanHtml.match(/data:image\/[a-zA-Z0-9.+-]+;base64,/gi) || []).length;
+    const svgCount = (cleanHtml.match(/<svg[\s>]/gi) || []).length;
+    const blockedAssetCount = base64Count + svgCount;
+
+    const gmailChecks = [];
+    if (cleanBytes > GMAIL_CLIP_BYTES) {
+      gmailChecks.push({
+        status: "fail",
+        title: "Clipped at 102 KB (" + fmtKb(cleanBytes) + ")",
+        desc: "Gmail cuts off everything after byte 104,448 and hides your footer behind [Message clipped].",
+        metric: "+" + fmtKb(cleanBytes - GMAIL_CLIP_BYTES) + " over",
+        action: "apply-safe",
+        actionLabel: "Apply Safe Cleanup",
+      });
+    } else if (cleanBytes > GMAIL_HEADROOM_SAFE_BYTES) {
+      gmailChecks.push({
+        status: "warn",
+        title: "Tight ESP tracking headroom (" + fmtKb(cleanBytes) + ")",
+        desc: "Under 102 KB now, but HubSpot, Klaviyo, or Brevo link tracking can add 5 to 20 KB on send.",
+        metric: fmtKb(GMAIL_CLIP_BYTES - cleanBytes) + " buffer",
+      });
+    } else {
+      gmailChecks.push({
+        status: "pass",
+        title: "Safe under Gmail's 102 KB clip limit",
+        desc: "Plenty of headroom left for ESP click-tracking links and headers on send.",
+        metric: fmtKb(cleanBytes),
+      });
+    }
+
+    if (styleBytes > GMAIL_STYLE_LIMIT_BYTES) {
+      gmailChecks.push({
+        status: "fail",
+        title: "Stylesheet exceeds Gmail's 16 KB <style> limit",
+        desc: "Gmail drops the entire <style> block when it passes 16 KB, which breaks mobile stacking.",
+        metric: fmtKb(styleBytes) + " / 16 KB",
+        action: !state.toggles.pruneUnusedCss ? "prune-css" : null,
+        actionLabel: "Remove unused CSS",
+      });
+    } else {
+      gmailChecks.push({
+        status: "pass",
+        title: "<style> block fits inside Gmail's 16 KB limit",
+        desc: "Gmail preserves your responsive @media rules and layout styling.",
+        metric: fmtKb(styleBytes) + " / 16 KB",
+      });
+    }
+
+    if (blockedAssetCount > 0) {
+      gmailChecks.push({
+        status: "warn",
+        title: "Blocked inline graphics detected (" + blockedAssetCount + ")",
+        desc: "Gmail strips inline <svg> tags and data:image base64 strings. Use hosted PNG or JPG links instead.",
+        metric: blockedAssetCount + " blocked",
+        action: base64Count > 0 && !state.toggles.replaceBase64 ? "replace-base64" : null,
+        actionLabel: "Swap to hosted URL",
+      });
+    } else {
+      gmailChecks.push({
+        status: "pass",
+        title: "No Gmail-blocked SVG or base64 graphics",
+        desc: "All images use standard email-safe markup.",
+        metric: "0 blocked",
+      });
+    }
+
+    // --- Outlook (Windows Desktop Word Engine) checks ---
+    const origMsoBlocks = (origHtml.match(/<!--\[if[\s\S]*?<!\[endif\]-->/gi) || []).length;
+    const cleanMsoBlocks = (cleanHtml.match(/<!--\[if[\s\S]*?<!\[endif\]-->/gi) || []).length;
+    const origVmlCount = (origHtml.match(/<v:[a-z]+/gi) || []).length;
+    const cleanVmlCount = (cleanHtml.match(/<v:[a-z]+/gi) || []).length;
+
+    const realImgs = [...cleanDoc.querySelectorAll("img")].filter(isRealImage);
+    const missingWidthImgs = realImgs.filter((img) => !img.getAttribute("width"));
+
+    const hasFlexOrGrid = /display\s*:\s*(inline-)?(flex|grid)/i.test(cleanHtml);
+    const hasRoundedOrShadow = /(border-radius|box-shadow)\s*:/i.test(cleanHtml);
+
+    const outlookChecks = [];
+    if (origMsoBlocks > 0 && cleanMsoBlocks < origMsoBlocks) {
+      const removedCount = origMsoBlocks - cleanMsoBlocks;
+      const vmlNote =
+        origVmlCount > cleanVmlCount
+          ? " (including " + (origVmlCount - cleanVmlCount) + " VML button/shape tag(s))"
+          : "";
+      outlookChecks.push({
+        status: "warn",
+        title: "Outlook fallback blocks were removed",
+        desc:
+          "Removed " +
+          removedCount +
+          " of " +
+          origMsoBlocks +
+          " Windows Outlook fallback block(s)" +
+          vmlNote +
+          ". Fine for Gmail/iPhone; restore for B2B corporate Outlook.",
+        metric: cleanMsoBlocks + " / " + origMsoBlocks + " kept",
+        action: "restore-mso",
+        actionLabel: "Restore Outlook code",
+      });
+    } else if (origMsoBlocks > 0) {
+      outlookChecks.push({
+        status: "pass",
+        title: "All Windows Outlook fallbacks preserved",
+        desc:
+          "All " +
+          origMsoBlocks +
+          " MSO conditional block(s)" +
+          (origVmlCount > 0 ? " and " + origVmlCount + " VML tag(s)" : "") +
+          " stayed untouched after your cuts.",
+        metric: origMsoBlocks + " intact",
+      });
+    } else {
+      outlookChecks.push({
+        status: "pass",
+        title: "No legacy MSO fallbacks removed",
+        desc: "Your original email did not contain Windows Outlook conditional tables.",
+        metric: "0 MSO blocks",
+      });
+    }
+
+    if (missingWidthImgs.length > 0) {
+      outlookChecks.push({
+        status: "warn",
+        title: missingWidthImgs.length + " image(s) missing HTML width attribute",
+        desc: 'Classic Outlook ignores CSS max-width and may render images at full native resolution. Add width="..." on each <img>.',
+        metric: missingWidthImgs.length + " missing",
+      });
+    } else {
+      outlookChecks.push({
+        status: "pass",
+        title: "All images have explicit HTML width",
+        desc: "Images will stay locked to their designed width in Windows Desktop Outlook.",
+        metric: realImgs.length + " checked",
+      });
+    }
+
+    if (hasFlexOrGrid) {
+      outlookChecks.push({
+        status: "warn",
+        title: "Flexbox or CSS Grid detected",
+        desc: "Classic Windows Outlook ignores flexbox and grid. Use HTML tables for side-by-side columns.",
+        metric: "Flex / Grid",
+      });
+    } else if (hasRoundedOrShadow) {
+      outlookChecks.push({
+        status: "pass",
+        title: "Table-safe layout (corners degrade cleanly)",
+        desc: "Classic Outlook shows square button corners and hides drop shadows, while layout stays intact.",
+        metric: "Word-safe",
+      });
+    } else {
+      outlookChecks.push({
+        status: "pass",
+        title: "Word-engine safe CSS detected",
+        desc: "No unsupported flexbox, grid, or fragile CSS properties found.",
+        metric: "Word-safe",
+      });
+    }
+
+    const worstOf = (arr) =>
+      arr.some((c) => c.status === "fail")
+        ? "fail"
+        : arr.some((c) => c.status === "warn")
+        ? "warn"
+        : "pass";
+
+    return {
+      origBytes,
+      cleanBytes,
+      styleBytes,
+      gmailChecks,
+      outlookChecks,
+      gmailStatus: worstOf(gmailChecks),
+      outlookStatus: worstOf(outlookChecks),
+    };
+  }
+
+  function buildGmailSimulatedHtml(cleanHtml, audit) {
+    let html = cleanHtml || "";
+
+    // 1. Gmail drops <style> blocks when total <style> exceeds 16 KB
+    const droppedStyle = audit.styleBytes > GMAIL_STYLE_LIMIT_BYTES;
+    if (droppedStyle) {
+      html = html.replace(/<style\b[\s\S]*?<\/style>/gi, "");
+    }
+
+    // 2. Gmail strips inline <svg> and data:image base64
+    html = html.replace(
+      /<svg\b[\s\S]*?<\/svg>/gi,
+      '<span style="display:inline-block;padding:6px 10px;border:1px dashed #DF4B4B;border-radius:6px;background:#FDECEC;color:#B92C2C;font-family:Arial,sans-serif;font-size:11px;">[SVG blocked by Gmail]</span>'
+    );
+    html = html.replace(
+      /(<img\b[^>]*?src\s*=\s*["'])data:image\/[^"']+(["'][^>]*>)/gi,
+      '<span style="display:inline-block;padding:8px 12px;border:1px dashed #DF4B4B;border-radius:6px;background:#FDECEC;color:#B92C2C;font-family:Arial,sans-serif;font-size:11px;">[Base64 image blocked by Gmail]</span>'
+    );
+
+    // 3. Enforce exact 102 KB (104,448 byte) clip line
+    const sliced = sliceByUtf8Bytes(html, GMAIL_CLIP_BYTES);
+    const clipBanner =
+      '<div style="margin:24px auto 16px auto;max-width:600px;padding:14px 16px;border-top:1px solid #DADCE0;background:#F8F9FA;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5F6368;">' +
+      '<span style="font-weight:700;color:#B92C2C;">[Message clipped]</span> &nbsp;' +
+      '<span style="color:#1A73E8;text-decoration:underline;">View entire message</span>' +
+      '<div style="margin-top:4px;font-size:11.5px;color:#6B7280;">Gmail stopped rendering right here at byte 104,448 (102 KB). Everything below this line is hidden.</div>' +
+      "</div>";
+
+    if (sliced.clipped) {
+      // If even <body had not started yet (huge <head>), show a clear clipped shell
+      if (!/<body\b/i.test(sliced.text)) {
+        return (
+          '<!DOCTYPE html><html><body style="margin:0;padding:28px;font-family:Arial,sans-serif;background:#FFFFFF;color:#1A2B1E;">' +
+          clipBanner +
+          "</body></html>"
+        );
+      }
+      return sliced.text + clipBanner + "</body></html>";
+    }
+
+    return html;
+  }
+
+  function buildOutlookSimulatedHtml(cleanHtml) {
+    const wordEngineCss = `
+<style id="__eu_outlook_sim__">
+  * {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  div, section, main, header, footer {
+    max-width: none !important;
+  }
+  [style*="display:flex"], [style*="display: flex"],
+  [style*="display:inline-flex"], [style*="display: inline-flex"],
+  [style*="display:grid"], [style*="display: grid"] {
+    display: block !important;
+  }
+  img:not([width]) {
+    outline: 2px dashed #D97706 !important;
+    outline-offset: 2px !important;
+  }
+</style>`;
+    if ((cleanHtml || "").includes("</head>")) {
+      return cleanHtml.replace("</head>", wordEngineCss + "\n</head>");
+    }
+    return wordEngineCss + (cleanHtml || "");
+  }
+
+  function renderChecksRows(checks) {
+    return checks
+      .map((c) => {
+        const icon = c.status === "pass" ? "&#10003;" : c.status === "warn" ? "!" : "&times;";
+        const fixBtn = c.action
+          ? `<button type="button" class="check-fix-btn" data-test-fix="${c.action}">${escapeHtml(c.actionLabel)}</button>`
+          : "";
+        return (
+          `<div class="check-row">` +
+          `<div class="check-row-left">` +
+          `<span class="check-icon is-${c.status}" aria-hidden="true">${icon}</span>` +
+          `<div>` +
+          `<span class="check-title">${escapeHtml(c.title)}</span>` +
+          `<span class="check-desc">${escapeHtml(c.desc)}</span>` +
+          `</div>` +
+          `</div>` +
+          `<div class="check-row-right">` +
+          (c.metric ? `<span class="check-metric">${escapeHtml(c.metric)}</span>` : "") +
+          fixBtn +
+          `</div>` +
+          `</div>`
+        );
+      })
+      .join("");
+  }
+
+  function setStatusBadge(el, status, labels) {
+    if (!el) return;
+    el.classList.remove("is-warn", "is-fail", "is-neutral");
+    if (status === "fail") {
+      el.classList.add("is-fail");
+      el.textContent = labels.fail;
+    } else if (status === "warn") {
+      el.classList.add("is-warn");
+      el.textContent = labels.warn;
+    } else {
+      el.textContent = labels.pass;
+    }
+  }
+
+  function renderTestLab() {
+    if (!state.analysis || !state.lastSlimHtml) return;
+    const audit = runClientCompatibilityAudit(state.rawHtml, state.lastSlimHtml);
+
+    // Update top-bar "Test it" status dot even while user is in preview mode
+    const overallStatus =
+      audit.gmailStatus === "fail" || audit.outlookStatus === "fail"
+        ? "fail"
+        : audit.gmailStatus === "warn" || audit.outlookStatus === "warn"
+        ? "warn"
+        : "pass";
+    els.testItDot.classList.remove("is-warn", "is-fail");
+    if (overallStatus === "fail") els.testItDot.classList.add("is-fail");
+    else if (overallStatus === "warn") els.testItDot.classList.add("is-warn");
+
+    setStatusBadge(els.badgeTestGmail, audit.gmailStatus, {
+      pass: "Pass",
+      warn: audit.cleanBytes > GMAIL_HEADROOM_SAFE_BYTES ? "Tight" : "Review",
+      fail: "Clipped",
+    });
+    setStatusBadge(els.badgeTestOutlook, audit.outlookStatus, {
+      pass: "Safe",
+      warn: "Review",
+      fail: "Issue",
+    });
+
+    const savedBytes = Math.max(0, audit.origBytes - audit.cleanBytes);
+    els.badgeTestCompare.textContent = savedBytes > 0 ? "-" + fmtKb(savedBytes) : "No cuts";
+
+    if (state.rightTab !== "test") return;
+
+    document.querySelectorAll("[data-test-mode]").forEach((btn) => {
+      const isAct = btn.getAttribute("data-test-mode") === state.testMode;
+      btn.classList.toggle("is-active", isAct);
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+
+    if (state.testMode === "gmail") {
+      els.testSingleWrap.hidden = false;
+      els.testCompareWrap.hidden = true;
+      els.testChecksCard.innerHTML = renderChecksRows(audit.gmailChecks);
+      els.testPreviewLabel.textContent = "Gmail Web Simulation";
+      els.testPreviewNote.textContent =
+        audit.cleanBytes > GMAIL_CLIP_BYTES
+          ? "Clipped live at 102 KB (scroll down to see the cut)"
+          : "Full email renders cleanly under 102 KB";
+      els.testClientFrame.srcdoc = buildGmailSimulatedHtml(state.lastSlimHtml, audit);
+    } else if (state.testMode === "outlook") {
+      els.testSingleWrap.hidden = false;
+      els.testCompareWrap.hidden = true;
+      els.testChecksCard.innerHTML = renderChecksRows(audit.outlookChecks);
+      els.testPreviewLabel.textContent = "Classic Windows Outlook (Word Engine) Approximation";
+      els.testPreviewNote.textContent = "Square corners, no shadows or flexbox; dashed amber marks images missing HTML width";
+      els.testClientFrame.srcdoc = buildOutlookSimulatedHtml(state.lastSlimHtml);
+    } else {
+      els.testSingleWrap.hidden = true;
+      els.testCompareWrap.hidden = false;
+
+      const wordsLost = Math.max(0, state.analysis.originalWords - (state.lastResult ? state.lastResult.words : 0));
+      const pctSaved = audit.origBytes ? Math.round((savedBytes / audit.origBytes) * 100) : 0;
+      const stats = (state.lastResult && state.lastResult.stats) || {};
+      const diffChecks = [
+        {
+          status: savedBytes > 0 ? "pass" : "warn",
+          title: savedBytes > 0 ? "Weight trimmed by " + fmtKb(savedBytes) + " (-" + pctSaved + "%)" : "No cuts applied yet",
+          desc:
+            savedBytes > 0
+              ? "Compare Original on the left against After your cuts on the right to verify nothing shifted."
+              : "Apply Safe Cleanup or remove blank gaps on the left, then compare side by side.",
+          metric: fmtKb(audit.origBytes) + " -> " + fmtKb(audit.cleanBytes),
+        },
+        {
+          status: wordsLost === 0 ? "pass" : "warn",
+          title: wordsLost === 0 ? "100% of visible copy intact (0 words lost)" : wordsLost + " visible word(s) hidden",
+          desc:
+            wordsLost === 0
+              ? "Every headline, paragraph, button label, and footer word matches the original."
+              : "You hid " + (stats.removedSectionCount || 0) + " content section(s) from the export.",
+          metric: (state.lastResult ? state.lastResult.words : 0) + " words",
+        },
+      ];
+      els.testChecksCard.innerHTML = renderChecksRows(diffChecks);
+      els.compareOrigMeta.textContent = fmtKb(audit.origBytes);
+      els.compareCleanMeta.textContent =
+        fmtKb(audit.cleanBytes) + (savedBytes > 0 ? " (-" + pctSaved + "%)" : "");
+      els.testCompareOrig.srcdoc = state.rawHtml;
+      els.testCompareClean.srcdoc = state.lastSlimHtml;
+    }
+  }
+
+  function setRightTab(tab) {
+    state.rightTab = tab;
+    const isTest = tab === "test";
+    els.iframeStage.hidden = isTest;
+    els.testStage.hidden = !isTest;
+    els.gapToggleWrap.hidden = isTest;
+    els.btnTestIt.classList.toggle("is-active", isTest);
+    els.btnTestIt.setAttribute("aria-pressed", isTest ? "true" : "false");
+
+    if (isTest) {
+      els.viewDesktop.classList.remove("is-active");
+      els.viewMobile.classList.remove("is-active");
+      renderTestLab();
+    } else {
+      els.viewDesktop.classList.toggle("is-active", state.viewport === "desktop");
+      els.viewMobile.classList.toggle("is-active", state.viewport === "mobile");
+    }
   }
 
   function renderUnifiedHierarchy(a) {
@@ -1753,18 +2225,68 @@
 
   els.viewDesktop.addEventListener("click", () => {
     state.viewport = "desktop";
-    els.viewDesktop.classList.add("is-active");
-    els.viewMobile.classList.remove("is-active");
     els.previewFrame.classList.add("is-desktop");
     els.previewFrame.classList.remove("is-mobile");
+    setRightTab("preview");
   });
 
   els.viewMobile.addEventListener("click", () => {
     state.viewport = "mobile";
-    els.viewMobile.classList.add("is-active");
-    els.viewDesktop.classList.remove("is-active");
     els.previewFrame.classList.add("is-mobile");
     els.previewFrame.classList.remove("is-desktop");
+    setRightTab("preview");
+  });
+
+  els.btnTestIt.addEventListener("click", () => {
+    setRightTab(state.rightTab === "test" ? "preview" : "test");
+  });
+
+  els.btnExitTest.addEventListener("click", () => {
+    setRightTab("preview");
+  });
+
+  document.querySelectorAll("[data-test-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.testMode = btn.getAttribute("data-test-mode");
+      renderTestLab();
+    });
+  });
+
+  els.testChecksCard.addEventListener("click", (e) => {
+    const fixBtn = e.target.closest("[data-test-fix]");
+    if (!fixBtn) return;
+    const action = fixBtn.getAttribute("data-test-fix");
+    if (action === "apply-safe") {
+      state.toggles.pruneUnusedCss = true;
+      state.toggles.stripComments = true;
+      state.toggles.stripWhitespace = true;
+      state.toggles.stripEspAttrs = true;
+      state.toggles.collapseAllSpacers = true;
+      renderAll();
+      showToast("Safe cleanup applied (0 words lost)");
+    } else if (action === "prune-css") {
+      state.toggles.pruneUnusedCss = true;
+      renderAll();
+      showToast("Removed unused styling code");
+    } else if (action === "restore-mso") {
+      state.toggles.stripMsoComments = false;
+      renderAll();
+      showToast("Restored Windows Outlook fallback code");
+    } else if (action === "replace-base64") {
+      state.toggles.replaceBase64 = true;
+      renderAll();
+      showToast("Swapped pasted base64 images to hosted placeholder URLs");
+    }
+  });
+
+  els.btnCopyOpenMinty.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(state.lastSlimHtml);
+      showToast("Clean HTML copied! Paste it into MintyEmailTester.");
+    } catch (_) {
+      showToast("Opening MintyEmailTester (use Copy Clean HTML if needed).");
+    }
+    window.open("https://mintyemailtester.com", "_blank", "noopener,noreferrer");
   });
 
   // Export buttons

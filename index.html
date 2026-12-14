@@ -192,20 +192,27 @@
       </div>
     </aside>
 
-    <!-- RIGHT SIDE: Clean Top Controls + Pure Full-Height Email Preview -->
-    <main class="right-pane" aria-label="Live email preview">
+    <!-- RIGHT SIDE: Clean Top Controls + Pure Full-Height Email Preview / Test It Tab -->
+    <main class="right-pane" aria-label="Live email preview and client testing">
       <div class="preview-controls">
         <div class="seg-group" role="group" aria-label="Viewport size">
           <button type="button" class="seg-btn is-active" id="view-desktop">Desktop</button>
           <button type="button" class="seg-btn" id="view-mobile">Mobile</button>
         </div>
-        <label class="gap-toggle">
+        <label class="gap-toggle" id="gap-toggle-wrap">
           <input type="checkbox" id="toggle-highlight-space" checked>
           <span>Highlight blank gaps</span>
         </label>
-        <button type="button" class="quiet-link sample-right-link" id="btn-load-sample">Load sample</button>
+        <div class="right-controls-end">
+          <button type="button" class="test-it-btn" id="btn-test-it" aria-pressed="false">
+            <span class="test-it-dot" id="test-it-dot" aria-hidden="true"></span>
+            <span>Test it</span>
+          </button>
+          <button type="button" class="quiet-link" id="btn-load-sample">Load sample</button>
+        </div>
       </div>
 
+      <!-- TAB 1: Live Editable Preview -->
       <div class="canvas-stage" id="iframe-stage">
         <iframe
           id="email-preview-frame"
@@ -213,6 +220,88 @@
           title="Live HTML email preview"
           sandbox="allow-scripts"
         ></iframe>
+      </div>
+
+      <!-- TAB 2: Dedicated Gmail & Outlook Test Lab -->
+      <div class="test-stage" id="test-stage" hidden>
+        <div class="test-shell">
+          <div class="test-top-row">
+            <div class="test-subtabs" role="tablist" aria-label="Email client tests">
+              <button type="button" class="test-subtab is-active" role="tab" aria-selected="true" data-test-mode="gmail" id="test-tab-gmail">
+                <span>Gmail</span>
+                <span class="test-badge" id="badge-test-gmail">Checking</span>
+              </button>
+              <button type="button" class="test-subtab" role="tab" aria-selected="false" data-test-mode="outlook" id="test-tab-outlook">
+                <span>Outlook</span>
+                <span class="test-badge" id="badge-test-outlook">Checking</span>
+              </button>
+              <button type="button" class="test-subtab" role="tab" aria-selected="false" data-test-mode="compare" id="test-tab-compare">
+                <span>Before / After</span>
+                <span class="test-badge is-neutral" id="badge-test-compare">Diff</span>
+              </button>
+            </div>
+            <button type="button" class="quiet-link" id="btn-exit-test">&larr; Back to preview</button>
+          </div>
+
+          <!-- Dynamic Client Check Summary Card -->
+          <section class="test-checks-card" id="test-checks-card" aria-label="Client compatibility checks"></section>
+
+          <!-- Single Client Simulated Preview (Gmail or Outlook) -->
+          <div class="test-preview-card" id="test-single-wrap">
+            <div class="test-preview-bar">
+              <span class="test-preview-label" id="test-preview-label">Gmail Web Simulation</span>
+              <span class="test-preview-note" id="test-preview-note">Applies Gmail's 102 KB clip, 16 KB &lt;style&gt; limit, and asset rules</span>
+            </div>
+            <div class="test-iframe-wrap">
+              <iframe
+                id="test-client-frame"
+                class="test-frame"
+                title="Simulated email client preview"
+                sandbox=""
+              ></iframe>
+            </div>
+          </div>
+
+          <!-- Before / After Comparison View -->
+          <div class="test-compare-wrap" id="test-compare-wrap" hidden>
+            <div class="compare-col">
+              <div class="test-preview-bar">
+                <span class="test-preview-label">Original</span>
+                <span class="test-preview-note" id="compare-orig-meta">0.0 KB</span>
+              </div>
+              <iframe
+                id="test-compare-orig"
+                class="test-frame is-compare"
+                title="Original untouched email preview"
+                sandbox=""
+              ></iframe>
+            </div>
+            <div class="compare-col">
+              <div class="test-preview-bar">
+                <span class="test-preview-label">After your cuts</span>
+                <span class="test-preview-note" id="compare-clean-meta">0.0 KB</span>
+              </div>
+              <iframe
+                id="test-compare-clean"
+                class="test-frame is-compare"
+                title="Cleaned email preview after cuts"
+                sandbox=""
+              ></iframe>
+            </div>
+          </div>
+
+          <!-- Calm Real-Inbox Verification Strip -->
+          <div class="real-inbox-bar">
+            <div class="real-inbox-copy">
+              <strong>Verify in a real inbox (free)</strong>
+              <span>Browser checks catch clip and CSS rules; a real test confirms desktop Outlook and ESP tracking weight.</span>
+            </div>
+            <div class="real-inbox-actions">
+              <button type="button" class="real-inbox-btn" id="btn-copy-open-minty">Copy HTML &amp; Open MintyEmailTester &#8599;</button>
+              <a class="quiet-link" href="https://postdrop.io" target="_blank" rel="noopener noreferrer">Postdrop &#8599;</a>
+            </div>
+          </div>
+        </div>
       </div>
     </main>
   </div>
