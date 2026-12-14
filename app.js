@@ -152,7 +152,6 @@
     testCompareClean: document.getElementById("test-compare-clean"),
     compareOrigMeta: document.getElementById("compare-orig-meta"),
     compareCleanMeta: document.getElementById("compare-clean-meta"),
-    btnCopyOpenMinty: document.getElementById("btn-copy-open-minty"),
     dropZone: document.getElementById("drop-zone"),
     fileInput: document.getElementById("file-input"),
     uploadTrigger: document.getElementById("btn-upload-trigger"),
@@ -3035,16 +3034,6 @@
       renderAll();
       showToast("Swapped pasted base64 images to hosted placeholder URLs");
     }
-  });
-
-  els.btnCopyOpenMinty.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(state.lastSlimHtml);
-      showToast("Clean HTML copied! Paste it into MintyEmailTester.");
-    } catch (_) {
-      showToast("Opening MintyEmailTester (use Copy Clean HTML if needed).");
-    }
-    window.open("https://mintyemailtester.com", "_blank", "noopener,noreferrer");
   });
 
   // Export buttons
