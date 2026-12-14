@@ -65,15 +65,10 @@
     drillBadge: document.getElementById("drill-badge"),
     btnBackCategories: document.getElementById("btn-back-categories"),
     homeStatHierarchy: document.getElementById("home-stat-hierarchy"),
-    homeBarHierarchy: document.getElementById("home-bar-hierarchy"),
     homeSubHierarchy: document.getElementById("home-sub-hierarchy"),
     homeStatClutter: document.getElementById("home-stat-clutter"),
-    homeBarClutter: document.getElementById("home-bar-clutter"),
-    homeSubClutter: document.getElementById("home-sub-clutter"),
     homeStatSpace: document.getElementById("home-stat-space"),
-    homeBarSpace: document.getElementById("home-bar-space"),
     homeStatSections: document.getElementById("home-stat-sections"),
-    homeBarSections: document.getElementById("home-bar-sections"),
     homeSubSections: document.getElementById("home-sub-sections"),
     unifiedHierarchyList: document.getElementById("unified-hierarchy-list"),
     layerBase64Kb: document.getElementById("layer-base64-kb"),
@@ -791,14 +786,11 @@
       return y.bytes - x.bytes;
     });
 
-    const totalPossible = actionable.reduce((sum, item) => sum + item.bytes, 0);
     const remainingClutter = actionable
       .filter((item) => !state.toggles[item.key])
       .reduce((sum, item) => sum + item.bytes, 0);
-    const clutterPct = a.originalBytes ? Math.min(100, Math.round((remainingClutter / a.originalBytes) * 100)) : 0;
     els.homeStatClutter.textContent =
-      remainingClutter > 0 ? fmtKb(remainingClutter) + " left to clean" : "All clean (0 KB)";
-    els.homeBarClutter.style.width = Math.max(remainingClutter > 0 ? 8 : 0, clutterPct) + "%";
+      remainingClutter > 0 ? fmtKb(remainingClutter) : "Clean";
     if (state.activeCategory === "clutter") {
       els.drillBadge.textContent = fmtKb(remainingClutter);
     }
@@ -843,11 +835,9 @@
     const remBytes = remainingSp.reduce((s, x) => s + x.bytes, 0);
     const remPx = remainingSp.reduce((s, x) => s + x.heightPx, 0);
     els.homeStatSpace.textContent =
-      remainingSp.length + (remainingSp.length === 1 ? " gap" : " gaps") + " · " + remPx + "px · " + fmtKb(remBytes);
-    const spPct = a.originalBytes ? Math.min(100, Math.round((remBytes / a.originalBytes) * 100) * 3) : 0;
-    els.homeBarSpace.style.width = Math.max(remainingSp.length > 0 ? 10 : 0, spPct) + "%";
+      remainingSp.length + (remainingSp.length === 1 ? " gap" : " gaps");
     if (state.activeCategory === "space") {
-      els.drillBadge.textContent = remainingSp.length + " gaps";
+      els.drillBadge.textContent = remainingSp.length + " gaps · " + remPx + "px";
     }
 
     const negItems = [
@@ -938,9 +928,7 @@
   function renderSectionHierarchy(a) {
     const keptSections = a.sections.filter((s) => !state.excludedSections.has(s.id));
     const totalSecBytes = keptSections.reduce((s, x) => s + x.bytes, 0);
-    els.homeStatSections.textContent = keptSections.length + " blocks · " + fmtKb(totalSecBytes);
-    const secPct = a.originalBytes ? Math.min(100, Math.round((totalSecBytes / a.originalBytes) * 100)) : 0;
-    els.homeBarSections.style.width = Math.max(keptSections.length > 0 ? 10 : 0, secPct) + "%";
+    els.homeStatSections.textContent = keptSections.length + " blocks";
     els.homeSubSections.textContent = keptSections.length
       ? "Heaviest: " + keptSections[0].label + " (" + fmtKb(keptSections[0].bytes) + ")"
       : "All sections hidden";
@@ -1310,15 +1298,13 @@
     });
 
     const activeEntries = entries.filter((e) => !e.removed);
-    els.homeStatHierarchy.textContent = activeEntries.length + " items ranked heaviest first";
+    els.homeStatHierarchy.textContent = activeEntries.length + " items";
     if (activeEntries.length) {
       const top = activeEntries[0];
       const topPct = a.originalBytes ? Math.round((top.bytes / a.originalBytes) * 100) : 0;
-      els.homeSubHierarchy.textContent = "#1 heaviest: " + top.label + " (" + fmtKb(top.bytes) + ", " + topPct + "%)";
-      els.homeBarHierarchy.style.width = Math.max(12, Math.min(100, topPct)) + "%";
+      els.homeSubHierarchy.textContent = "#1: " + top.label + " (" + fmtKb(top.bytes) + ", " + topPct + "%)";
     } else {
       els.homeSubHierarchy.textContent = "All items cleaned.";
-      els.homeBarHierarchy.style.width = "0%";
     }
     if (state.activeCategory === "hierarchy") {
       els.drillBadge.textContent = activeEntries.length + " items";
@@ -1612,12 +1598,12 @@
       .slice(0, 2)
       .map(
         (c) =>
-          `<div class="adv-line">` +
-          `<div><strong>${formatTipText(c.title)} · ${escapeHtml(c.badge)}</strong>${formatTipText(c.body)}</div>` +
+          `<li>` +
+          `<div><strong>${formatTipText(c.title)} (${escapeHtml(c.badge)}):</strong> ${formatTipText(c.body)}</div>` +
           (c.actionAttr
-            ? `<button type="button" class="adv-line-btn" ${c.actionAttr}>${escapeHtml(c.actionLabel)}</button>`
+            ? `<button type="button" class="adv-inline-btn" ${c.actionAttr}>${escapeHtml(c.actionLabel)}</button>`
             : "") +
-          `</div>`
+          `</li>`
       )
       .join("");
 
