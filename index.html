@@ -129,43 +129,86 @@
 
     <!-- Row 3: Framed Brevo-Style Split Dashboard Window -->
     <section class="workspace-frame" id="drop-zone">
-      <!-- Left Inspector Pane (Tabbed like Brevo's Builder) -->
-      <aside class="inspector-pane" aria-label="Cleanup inspector">
-        <div class="inspector-tabs" role="tablist">
-          <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="hierarchy">
-            <span>Hierarchy</span>
-            <span class="tab-pill" id="tab-badge-hierarchy">0</span>
-          </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="clutter">
-            <span>Clutter</span>
-            <span class="tab-pill" id="tab-badge-clutter">0 KB</span>
-          </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="space">
-            <span>Gaps</span>
-            <span class="tab-pill" id="tab-badge-space">0</span>
-          </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="sections">
-            <span>Sections</span>
-            <span class="tab-pill" id="tab-badge-sections">0</span>
-          </button>
+      <!-- Left Inspector Pane (Big Calm Category Cards -> Click to Drill In) -->
+      <aside class="inspector-pane" aria-label="Cleanup categories">
+        <!-- Drill-in Back Bar (hidden on overview home) -->
+        <div class="drill-header" id="drill-header" hidden>
+          <button type="button" class="back-btn" id="btn-back-categories">&larr; All Categories</button>
+          <div class="drill-title-row">
+            <h2 id="drill-title">Category</h2>
+            <span class="tab-pill" id="drill-badge">0 KB</span>
+          </div>
         </div>
 
         <div class="inspector-body">
-          <!-- TAB 1 (DEFAULT): Unified Space & Weight Hierarchy (Everything Ranked Heaviest First) -->
-          <div class="tab-panel is-active" id="panel-hierarchy" role="tabpanel">
+          <!-- HOME VIEW: Big Breathable Category Cards -->
+          <div class="category-home" id="panel-home">
             <div class="compromise-card" id="compromise-card" hidden></div>
+
+            <div class="home-intro">
+              <strong>Choose a category to inspect</strong>
+              <span>Click any card below to see its options and remove what you do not need.</span>
+            </div>
+
+            <div class="category-grid">
+              <button type="button" class="cat-card" data-open-cat="hierarchy">
+                <div class="cat-card-top">
+                  <span class="cat-card-kicker">Ranked #1 Down</span>
+                  <span class="cat-card-arrow" aria-hidden="true">&rarr;</span>
+                </div>
+                <h3 class="cat-card-title">Biggest Space Hogs</h3>
+                <div class="cat-card-stat" id="home-stat-hierarchy">13 items ranked</div>
+                <div class="cat-card-bar"><div class="cat-card-bar-fill is-green" id="home-bar-hierarchy" style="width:100%"></div></div>
+                <p class="cat-card-sub" id="home-sub-hierarchy">See everything in your email ranked from heaviest to lightest.</p>
+              </button>
+
+              <button type="button" class="cat-card" data-open-cat="clutter">
+                <div class="cat-card-top">
+                  <span class="cat-card-kicker">Safe Invisible Cleanup</span>
+                  <span class="cat-card-arrow" aria-hidden="true">&rarr;</span>
+                </div>
+                <h3 class="cat-card-title">Invisible Clutter</h3>
+                <div class="cat-card-stat" id="home-stat-clutter">0.0 KB available</div>
+                <div class="cat-card-bar"><div class="cat-card-bar-fill is-code" id="home-bar-clutter" style="width:60%"></div></div>
+                <p class="cat-card-sub" id="home-sub-clutter">Unused styling, builder notes, editor tags, and old Outlook code.</p>
+              </button>
+
+              <button type="button" class="cat-card" data-open-cat="space">
+                <div class="cat-card-top">
+                  <span class="cat-card-kicker">Negative Space</span>
+                  <span class="cat-card-arrow" aria-hidden="true">&rarr;</span>
+                </div>
+                <h3 class="cat-card-title">Empty Space &amp; Gaps</h3>
+                <div class="cat-card-stat" id="home-stat-space">0 gaps · 0px</div>
+                <div class="cat-card-bar"><div class="cat-card-bar-fill is-spacer" id="home-bar-space" style="width:20%"></div></div>
+                <p class="cat-card-sub" id="home-sub-space">Blank spacer blocks between sections. 0 words removed.</p>
+              </button>
+
+              <button type="button" class="cat-card" data-open-cat="sections">
+                <div class="cat-card-top">
+                  <span class="cat-card-kicker">Content Blocks</span>
+                  <span class="cat-card-arrow" aria-hidden="true">&rarr;</span>
+                </div>
+                <h3 class="cat-card-title">Your Email Sections</h3>
+                <div class="cat-card-stat" id="home-stat-sections">0 sections</div>
+                <div class="cat-card-bar"><div class="cat-card-bar-fill is-content" id="home-bar-sections" style="width:40%"></div></div>
+                <p class="cat-card-sub" id="home-sub-sections">Hover any block to highlight it on the preview.</p>
+              </button>
+            </div>
+          </div>
+
+          <!-- DETAIL VIEW 1: Unified Space & Weight Hierarchy -->
+          <div class="tab-panel" id="panel-hierarchy" hidden>
             <div class="tab-intro">
-              <strong>What occupies the most space (ranked #1 down)</strong>
-              <span>All clutter, blank gaps, pasted images, and email sections ranked together by exact KB. Click Remove or Hide on any item.</span>
+              <span>Everything in your email ranked from heaviest to lightest. Click Remove or Hide on any item.</span>
             </div>
             <div class="hierarchy-list" id="unified-hierarchy-list"></div>
           </div>
 
-          <!-- TAB 2: Invisible Clutter + Pasted Images -->
-          <div class="tab-panel" id="panel-clutter" role="tabpanel" hidden>
+          <!-- DETAIL VIEW 2: Invisible Clutter + Pasted Images -->
+          <div class="tab-panel" id="panel-clutter" hidden>
             <div class="tab-intro">
-              <strong>Safe invisible cleanup</strong>
-              <span>Unchecked items below add weight without improving what subscribers see.</span>
+              <span>Safe invisible cleanup that adds weight without improving what subscribers see.</span>
             </div>
             <div class="toggle-list" id="code-fat-list"></div>
             <p class="already-clean-note" id="code-already-clean" hidden></p>
@@ -180,11 +223,10 @@
             </div>
           </div>
 
-          <!-- TAB 2: Empty Space & Tall Gaps -->
-          <div class="tab-panel" id="panel-space" role="tabpanel" hidden>
+          <!-- DETAIL VIEW 3: Empty Space & Tall Gaps -->
+          <div class="tab-panel" id="panel-space" hidden>
             <div class="tab-intro">
-              <strong>Blank gaps &amp; spacer blocks</strong>
-              <span>Hover any gap below to spot it in Canary Yellow on the right.</span>
+              <span>Hover any gap below to spot it in Canary Yellow on the right, or click it directly on the preview.</span>
             </div>
             <div class="toggle-list" id="neg-space-toggles"></div>
             <div class="sub-list-head" id="spacer-items-head" hidden>
@@ -194,19 +236,18 @@
             <div class="hierarchy-list" id="spacer-items-list"></div>
           </div>
 
-          <!-- TAB 3: Your Email Sections Ranked Heaviest -> Lightest -->
-          <div class="tab-panel" id="panel-sections" role="tabpanel" hidden>
+          <!-- DETAIL VIEW 4: Your Email Sections Ranked Heaviest -> Lightest -->
+          <div class="tab-panel" id="panel-sections" hidden>
             <div class="tab-intro">
-              <strong>Sections ranked heaviest first</strong>
-              <span>Hover to highlight on the preview. Only uncheck a block if clutter &amp; blank gaps are not enough.</span>
+              <span>Hover to highlight on the preview. Only hide a section if invisible clutter &amp; blank gaps are not enough.</span>
             </div>
             <div class="hierarchy-list" id="sections-list"></div>
           </div>
         </div>
 
-        <!-- Bottom Drag-and-Drop Hint inside Left Rail -->
+        <!-- Bottom Rail Footer -->
         <div class="rail-footer">
-          <button type="button" class="rail-link-btn" id="btn-toggle-compromise">Show compromise tips</button>
+          <button type="button" class="rail-link-btn" id="btn-toggle-compromise">How to compromise if still too big</button>
           <a href="https://github.com/kannaary" target="_blank" rel="noopener">by Elena Dragolici</a>
         </div>
       </aside>

@@ -34,6 +34,7 @@
     excludedSections: new Set(),
     highlightNegativeSpace: true,
     showCompromiseManual: false,
+    activeCategory: null, // null = Home Big Cards | "hierarchy" | "clutter" | "space" | "sections"
     viewport: "desktop",
     lastSlimHtml: "",
     lastResult: null,
@@ -58,10 +59,22 @@
     byteExact: document.getElementById("byte-exact-text"),
     compBar: document.getElementById("composition-bar"),
     compLegend: document.getElementById("composition-legend"),
-    tabBadgeHierarchy: document.getElementById("tab-badge-hierarchy"),
-    tabBadgeClutter: document.getElementById("tab-badge-clutter"),
-    tabBadgeSpace: document.getElementById("tab-badge-space"),
-    tabBadgeSections: document.getElementById("tab-badge-sections"),
+    panelHome: document.getElementById("panel-home"),
+    drillHeader: document.getElementById("drill-header"),
+    drillTitle: document.getElementById("drill-title"),
+    drillBadge: document.getElementById("drill-badge"),
+    btnBackCategories: document.getElementById("btn-back-categories"),
+    homeStatHierarchy: document.getElementById("home-stat-hierarchy"),
+    homeBarHierarchy: document.getElementById("home-bar-hierarchy"),
+    homeSubHierarchy: document.getElementById("home-sub-hierarchy"),
+    homeStatClutter: document.getElementById("home-stat-clutter"),
+    homeBarClutter: document.getElementById("home-bar-clutter"),
+    homeSubClutter: document.getElementById("home-sub-clutter"),
+    homeStatSpace: document.getElementById("home-stat-space"),
+    homeBarSpace: document.getElementById("home-bar-space"),
+    homeStatSections: document.getElementById("home-stat-sections"),
+    homeBarSections: document.getElementById("home-bar-sections"),
+    homeSubSections: document.getElementById("home-sub-sections"),
     unifiedHierarchyList: document.getElementById("unified-hierarchy-list"),
     compromiseCard: document.getElementById("compromise-card"),
     btnToggleCompromise: document.getElementById("btn-toggle-compromise"),
@@ -781,7 +794,16 @@
     });
 
     const totalPossible = actionable.reduce((sum, item) => sum + item.bytes, 0);
-    els.tabBadgeClutter.textContent = fmtKb(totalPossible);
+    const remainingClutter = actionable
+      .filter((item) => !state.toggles[item.key])
+      .reduce((sum, item) => sum + item.bytes, 0);
+    const clutterPct = a.originalBytes ? Math.min(100, Math.round((remainingClutter / a.originalBytes) * 100)) : 0;
+    els.homeStatClutter.textContent =
+      remainingClutter > 0 ? fmtKb(remainingClutter) + " left to clean" : "All clean (0 KB)";
+    els.homeBarClutter.style.width = Math.max(remainingClutter > 0 ? 8 : 0, clutterPct) + "%";
+    if (state.activeCategory === "clutter") {
+      els.drillBadge.textContent = fmtKb(remainingClutter);
+    }
 
     if (!actionable.length) {
       els.codeFatList.innerHTML =
@@ -817,8 +839,19 @@
   }
 
   function renderNegativeSpaceControls(a) {
-    els.layerSpaceKb.textContent = fmtKb(a.totalSpacerBytes);
-    els.tabBadgeSpace.textContent = String(a.spacers.length);
+    const remainingSp = state.toggles.collapseAllSpacers
+      ? []
+      : a.spacers.filter((sp) => !state.excludedSpacers.has(sp.id));
+    const remBytes = remainingSp.reduce((s, x) => s + x.bytes, 0);
+    const remPx = remainingSp.reduce((s, x) => s + x.heightPx, 0);
+    els.layerSpaceKb.textContent = fmtKb(remBytes);
+    els.homeStatSpace.textContent =
+      remainingSp.length + (remainingSp.length === 1 ? " gap" : " gaps") + " · " + remPx + "px · " + fmtKb(remBytes);
+    const spPct = a.originalBytes ? Math.min(100, Math.round((remBytes / a.originalBytes) * 100) * 3) : 0;
+    els.homeBarSpace.style.width = Math.max(remainingSp.length > 0 ? 10 : 0, spPct) + "%";
+    if (state.activeCategory === "space") {
+      els.drillBadge.textContent = remainingSp.length + " gaps";
+    }
 
     const negItems = [
       {
@@ -906,7 +939,17 @@
   }
 
   function renderSectionHierarchy(a) {
-    els.tabBadgeSections.textContent = String(a.sections.length);
+    const keptSections = a.sections.filter((s) => !state.excludedSections.has(s.id));
+    const totalSecBytes = keptSections.reduce((s, x) => s + x.bytes, 0);
+    els.homeStatSections.textContent = keptSections.length + " blocks · " + fmtKb(totalSecBytes);
+    const secPct = a.originalBytes ? Math.min(100, Math.round((totalSecBytes / a.originalBytes) * 100)) : 0;
+    els.homeBarSections.style.width = Math.max(keptSections.length > 0 ? 10 : 0, secPct) + "%";
+    els.homeSubSections.textContent = keptSections.length
+      ? "Heaviest: " + keptSections[0].label + " (" + fmtKb(keptSections[0].bytes) + ")"
+      : "All sections hidden";
+    if (state.activeCategory === "sections") {
+      els.drillBadge.textContent = keptSections.length + " sections";
+    }
     if (!a.sections.length) {
       els.sectionsList.innerHTML = `<div class="hier-item"><span class="hier-name">No multi-section table layout detected.</span></div>`;
       return;
@@ -1355,7 +1398,19 @@
     });
 
     const activeEntries = entries.filter((e) => !e.removed);
-    els.tabBadgeHierarchy.textContent = String(activeEntries.length);
+    els.homeStatHierarchy.textContent = activeEntries.length + " items ranked heaviest first";
+    if (activeEntries.length) {
+      const top = activeEntries[0];
+      const topPct = a.originalBytes ? Math.round((top.bytes / a.originalBytes) * 100) : 0;
+      els.homeSubHierarchy.textContent = "#1 heaviest: " + top.label + " (" + fmtKb(top.bytes) + ", " + topPct + "%)";
+      els.homeBarHierarchy.style.width = Math.max(12, Math.min(100, topPct)) + "%";
+    } else {
+      els.homeSubHierarchy.textContent = "All items cleaned.";
+      els.homeBarHierarchy.style.width = "0%";
+    }
+    if (state.activeCategory === "hierarchy") {
+      els.drillBadge.textContent = activeEntries.length + " items";
+    }
 
     const maxBytes = Math.max(1, ...entries.map((e) => e.bytes));
     const orig = Math.max(1, a.originalBytes);
@@ -1837,13 +1892,43 @@
     reader.readAsText(file);
   }
 
+  const CATEGORY_META = {
+    hierarchy: "Biggest Space Hogs",
+    clutter: "Invisible Clutter",
+    space: "Empty Space & Gaps",
+    sections: "Your Email Sections",
+  };
+
+  function openCategory(catId) {
+    state.activeCategory = catId;
+    const isHome = !catId;
+    els.panelHome.hidden = !isHome;
+    els.drillHeader.hidden = isHome;
+    ["hierarchy", "clutter", "space", "sections"].forEach((id) => {
+      const panel = document.getElementById("panel-" + id);
+      if (panel) panel.hidden = id !== catId;
+    });
+    if (!isHome) {
+      els.drillTitle.textContent = CATEGORY_META[catId] || "Options";
+      renderAll();
+    }
+  }
+
+  document.querySelectorAll("[data-open-cat]").forEach((card) => {
+    card.addEventListener("click", () => {
+      openCategory(card.getAttribute("data-open-cat"));
+    });
+  });
+
+  els.btnBackCategories.addEventListener("click", () => {
+    openCategory(null);
+  });
+
   // Compromise Guide toggle & inline quick-action buttons
   els.btnToggleCompromise.addEventListener("click", () => {
     state.showCompromiseManual = !state.showCompromiseManual;
-    // Switch to Hierarchy tab if user clicked while on another tab
-    if (state.showCompromiseManual) {
-      const hierTab = document.querySelector('.inspector-tabs .tab-btn[data-tab="hierarchy"]');
-      if (hierTab) hierTab.click();
+    if (state.showCompromiseManual && state.activeCategory !== null) {
+      openCategory(null);
     }
     updateMetricsAndPreview();
   });
@@ -1876,22 +1961,6 @@
         }
       );
     }
-  });
-
-  // Inspector Tabs (Clutter / Empty Space / Sections)
-  document.querySelectorAll(".inspector-tabs .tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.getAttribute("data-tab");
-      document.querySelectorAll(".inspector-tabs .tab-btn").forEach((b) => {
-        const active = b === btn;
-        b.classList.toggle("is-active", active);
-        b.setAttribute("aria-selected", active ? "true" : "false");
-      });
-      ["hierarchy", "clutter", "space", "sections"].forEach((id) => {
-        const panel = document.getElementById("panel-" + id);
-        if (panel) panel.hidden = id !== target;
-      });
-    });
   });
 
   // Upload trigger & Drag-and-drop onto workspace
