@@ -798,6 +798,128 @@ body {
   text-decoration: underline;
 }
 
+.rail-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.rail-link-btn:hover {
+  color: var(--green-hover);
+  text-decoration-color: var(--green);
+}
+
+/* Compromise Advisor Card (auto-opens when nothing safe left to cut) */
+.compromise-card {
+  background: var(--canary-soft);
+  border: 1px solid var(--canary);
+  border-radius: var(--radius-sm);
+  padding: 13px 14px;
+  margin-bottom: 14px;
+}
+
+.compromise-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.compromise-kicker {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7A6000;
+  margin-bottom: 2px;
+}
+
+.compromise-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.compromise-close {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.compromise-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compromise-item {
+  background: #FFFFFF;
+  border: 1px solid rgba(26, 43, 30, 0.10);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--body);
+}
+
+.compromise-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.compromise-item strong {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.compromise-impact {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.compromise-cta {
+  margin-top: 6px;
+  border: 1px solid var(--rule-strong);
+  background: #FFFFFF;
+  color: var(--green-hover);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.compromise-cta:hover {
+  background: var(--green-soft);
+  border-color: var(--green);
+}
+
 /* Right Canvas Pane */
 .canvas-pane {
   display: flex;

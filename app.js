@@ -33,6 +33,7 @@
     excludedSpacers: new Set(),
     excludedSections: new Set(),
     highlightNegativeSpace: true,
+    showCompromiseManual: false,
     viewport: "desktop",
     lastSlimHtml: "",
     lastResult: null,
@@ -62,6 +63,8 @@
     tabBadgeSpace: document.getElementById("tab-badge-space"),
     tabBadgeSections: document.getElementById("tab-badge-sections"),
     unifiedHierarchyList: document.getElementById("unified-hierarchy-list"),
+    compromiseCard: document.getElementById("compromise-card"),
+    btnToggleCompromise: document.getElementById("btn-toggle-compromise"),
     layerSpaceKb: document.getElementById("layer-space-kb"),
     layerBase64Kb: document.getElementById("layer-base64-kb"),
     codeFatList: document.getElementById("code-fat-list"),
@@ -1148,7 +1151,7 @@
       els.smartTip.classList.remove("is-safe");
       els.smartTip.innerHTML = topMoves.length
         ? `<strong>How to get under 102 KB (${overStr} over):</strong> Start with <strong>1. Safe Cleanup</strong> (100% identical look), then <strong>2. Remove Blank Gaps</strong> or click any yellow gap directly on the preview.`
-        : `<strong>Still ${overStr} over 102 KB:</strong> Open the <strong>Sections</strong> tab (or click the top-right badge on any preview block) to trim an optional block.`;
+        : `<strong>No safe clutter left (${overStr} over 102 KB):</strong> See the tailored <strong>Compromise Guide</strong> in the Hierarchy tab below for the lowest-impact ways to trim.`;
     } else {
       els.smartTip.classList.add("is-safe");
       els.smartTip.innerHTML =
@@ -1221,6 +1224,9 @@
           `<span class="legend-item"><span class="legend-swatch ${s.cls}"></span>${s.label}: <strong>${fmtKb(s.bytes)}</strong></span>`
       )
       .join("");
+
+    // Update Compromise Guide (auto-surfaces when nothing safe is left and still > 102 KB)
+    renderCompromiseCard(cleanResult, a, remainingCodeFat + remainingSpace);
 
     // AI Inbox Summary
     els.aiSummaryText.textContent = cleanResult.aiSummary;
@@ -1387,6 +1393,184 @@
         );
       })
       .join("");
+  }
+
+  /* ---------- Smart Compromise Advisor (when little or no safe clutter remains) ---------- */
+
+  function buildCompromiseTips(cleanResult, a) {
+    const doc = parseHtmlDoc(cleanResult.html);
+    const tips = [];
+    const curr = cleanResult.bytes;
+    const overBytes = Math.max(0, curr - GMAIL_CLIP_BYTES);
+
+    // 1. Check if Old Outlook backup code is still untouched and significant
+    if (!state.toggles.stripMsoComments && a.savings.stripMsoComments >= 3072) {
+      tips.push({
+        title: "Check if your audience uses old Desktop Outlook",
+        impact: "Saves " + fmtKb(a.savings.stripMsoComments),
+        body:
+          "Your email still carries " +
+          fmtKb(a.savings.stripMsoComments) +
+          " of legacy Windows Outlook fallback code. Check your ESP device report: if Desktop Outlook is under 10% of opens, skipping it fixes Gmail clipping immediately.",
+        actionAttr: 'data-comp-toggle="stripMsoComments"',
+        actionLabel: "Try skipping old Outlook",
+      });
+    }
+
+    // 2. Check embedded Base64 images if still untouched
+    if (!state.toggles.replaceBase64 && a.base64Count > 0 && a.savings.replaceBase64 >= 2048) {
+      tips.push({
+        title: "Host pasted images instead of embedding them",
+        impact: "Saves " + fmtKb(a.savings.replaceBase64),
+        body:
+          "You have " +
+          a.base64Count +
+          " image(s) pasted directly into the HTML. Uploading them to your ESP media library saves " +
+          fmtKb(a.savings.replaceBase64) +
+          " with zero visual compromise.",
+        actionAttr: 'data-comp-toggle="replaceBase64"',
+        actionLabel: "Preview hosted swap",
+      });
+    }
+
+    // 3. Identify heaviest optional content section (skip Header and Footer/Unsubscribe)
+    const trimmableSections = a.sections.filter(
+      (sec) =>
+        !state.excludedSections.has(sec.id) &&
+        !/header|logo|footer|unsubscribe/i.test(sec.label)
+    );
+    if (trimmableSections.length) {
+      const heaviest = trimmableSections[0];
+      const projected = Math.max(0, curr - heaviest.bytes);
+      tips.push({
+        title: "Turn your heaviest section into a 1-line link",
+        impact: "Saves " + fmtKb(heaviest.bytes),
+        body:
+          '"' +
+          heaviest.label +
+          '" alone takes ' +
+          fmtKb(heaviest.bytes) +
+          ". Linking out to a landing page or capping items in this block brings you to ~" +
+          fmtKb(projected) +
+          (projected <= GMAIL_CLIP_BYTES ? " (safely under 102 KB)." : "."),
+        actionAttr: 'data-comp-section="' + heaviest.id + '"',
+        actionLabel: "Preview hiding this section",
+      });
+    }
+
+    // 4. Nested table count (multi-column grids bloat HTML fast)
+    const tableCount = doc.querySelectorAll("table").length;
+    if (tableCount >= 18) {
+      tips.push({
+        title: "Switch multi-column grids to a 1-column stack",
+        impact: tableCount + " nested tables",
+        body:
+          "This template uses " +
+          tableCount +
+          " nested layout tables. Converting 2- or 3-column card rows into a clean single-column stack in Stripo/Klaviyo/HubSpot typically trims 10 to 20 KB without dropping products.",
+      });
+    }
+
+    // 5. Repeated inline style weight
+    let inlineStyleBytes = 0;
+    doc.querySelectorAll("[style]").forEach((el) => {
+      inlineStyleBytes += byteSize(el.getAttribute("style") || "");
+    });
+    if (inlineStyleBytes >= 10240) {
+      tips.push({
+        title: "Simplify repeated card borders, shadows & custom fonts",
+        impact: fmtKb(inlineStyleBytes) + " inline styles",
+        body:
+          "Repeated inline style attributes alone account for " +
+          fmtKb(inlineStyleBytes) +
+          ". Using fewer font-size variations and cleaner flat cards cuts builder CSS bloat dramatically.",
+      });
+    }
+
+    // 6. Link & UTM duplication check
+    const links = [...doc.querySelectorAll("a[href]")];
+    const hrefBytes = links.reduce((sum, l) => sum + byteSize(l.getAttribute("href") || ""), 0);
+    if (links.length >= 16 && hrefBytes >= 2048) {
+      tips.push({
+        title: "Use 1 link per card instead of linking image + title + button",
+        impact: links.length + " links (" + fmtKb(hrefBytes) + ")",
+        body:
+          "Each card often repeats the same long UTM URL 3 times. Keep the link on the CTA button (and shorten campaign UTM names) to trim link markup cleanly.",
+      });
+    }
+
+    // 7. Long copy / newsletter split suggestion
+    if (cleanResult.words >= 450) {
+      tips.push({
+        title: "Tease long sections instead of pasting full articles",
+        impact: cleanResult.words + " words",
+        body:
+          "Keep the top hero + 2 key takeaways inside the email and turn secondary stories into 1-sentence teasers linking to your site (also improves click-through rate).",
+      });
+    }
+
+    // Always provide a practical fallback if email is very short/unusual
+    if (!tips.length) {
+      tips.push({
+        title: "Split into two focused sends or link to a web hub",
+        impact: overBytes > 0 ? "Need -" + fmtKb(overBytes) : "Keep it crisp",
+        body:
+          "Your HTML is already super lean. To shrink further, cap product/article lists to 3 to 4 highlights and send readers to a clean landing page for the rest.",
+      });
+    }
+
+    return tips.slice(0, 4);
+  }
+
+  function renderCompromiseCard(cleanResult, a, remainingSafeBytes) {
+    const stillOver = cleanResult.bytes > GMAIL_CLIP_BYTES;
+    const nothingSafeLeft = remainingSafeBytes < 1024;
+    const autoOpen = stillOver && nothingSafeLeft;
+    const shouldShow = autoOpen || state.showCompromiseManual;
+
+    els.btnToggleCompromise.textContent = shouldShow
+      ? "Hide compromise tips"
+      : "How to compromise if still too big";
+
+    if (!shouldShow) {
+      els.compromiseCard.hidden = true;
+      return;
+    }
+
+    const tips = buildCompromiseTips(cleanResult, a);
+    const overBytes = Math.max(0, cleanResult.bytes - GMAIL_CLIP_BYTES);
+    const heading = autoOpen
+      ? "No easy clutter left (" + fmtKb(overBytes) + " still over 102 KB)"
+      : stillOver
+      ? "Smart compromises for this email (" + fmtKb(overBytes) + " over 102 KB)"
+      : "Compromise playbook (if you ever need it even leaner)";
+
+    els.compromiseCard.hidden = false;
+    els.compromiseCard.innerHTML =
+      `<div class="compromise-head">` +
+      `<div>` +
+      `<span class="compromise-kicker">Compromise Guide · Tailored to your HTML</span>` +
+      `<h4 class="compromise-title">${escapeHtml(heading)}</h4>` +
+      `</div>` +
+      `<button type="button" class="compromise-close" id="btn-close-compromise" aria-label="Hide tips">&times;</button>` +
+      `</div>` +
+      `<div class="compromise-list">` +
+      tips
+        .map(
+          (t) =>
+            `<div class="compromise-item">` +
+            `<div class="compromise-item-top">` +
+            `<strong>${escapeHtml(t.title)}</strong>` +
+            `<span class="compromise-impact">${escapeHtml(t.impact)}</span>` +
+            `</div>` +
+            `<div>${escapeHtml(t.body)}</div>` +
+            (t.actionAttr
+              ? `<button type="button" class="compromise-cta" ${t.actionAttr}>${escapeHtml(t.actionLabel)}</button>`
+              : "") +
+            `</div>`
+        )
+        .join("") +
+      `</div>`;
   }
 
   function renderAll() {
@@ -1652,6 +1836,47 @@
     };
     reader.readAsText(file);
   }
+
+  // Compromise Guide toggle & inline quick-action buttons
+  els.btnToggleCompromise.addEventListener("click", () => {
+    state.showCompromiseManual = !state.showCompromiseManual;
+    // Switch to Hierarchy tab if user clicked while on another tab
+    if (state.showCompromiseManual) {
+      const hierTab = document.querySelector('.inspector-tabs .tab-btn[data-tab="hierarchy"]');
+      if (hierTab) hierTab.click();
+    }
+    updateMetricsAndPreview();
+  });
+
+  els.compromiseCard.addEventListener("click", (e) => {
+    if (e.target.id === "btn-close-compromise") {
+      state.showCompromiseManual = false;
+      els.compromiseCard.hidden = true;
+      els.btnToggleCompromise.textContent = "How to compromise if still too big";
+      return;
+    }
+    const toggleBtn = e.target.closest("[data-comp-toggle]");
+    if (toggleBtn) {
+      const key = toggleBtn.getAttribute("data-comp-toggle");
+      state.toggles[key] = true;
+      renderAll();
+      return;
+    }
+    const secBtn = e.target.closest("[data-comp-section]");
+    if (secBtn) {
+      const id = secBtn.getAttribute("data-comp-section");
+      const sec = state.analysis && state.analysis.sections.find((s) => s.id === id);
+      state.excludedSections.add(id);
+      renderAll();
+      showToast(
+        "Previewing without " + (sec ? sec.label : "section"),
+        () => {
+          state.excludedSections.delete(id);
+          renderAll();
+        }
+      );
+    }
+  });
 
   // Inspector Tabs (Clutter / Empty Space / Sections)
   document.querySelectorAll(".inspector-tabs .tab-btn").forEach((btn) => {

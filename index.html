@@ -153,6 +153,7 @@
         <div class="inspector-body">
           <!-- TAB 1 (DEFAULT): Unified Space & Weight Hierarchy (Everything Ranked Heaviest First) -->
           <div class="tab-panel is-active" id="panel-hierarchy" role="tabpanel">
+            <div class="compromise-card" id="compromise-card" hidden></div>
             <div class="tab-intro">
               <strong>What occupies the most space (ranked #1 down)</strong>
               <span>All clutter, blank gaps, pasted images, and email sections ranked together by exact KB. Click Remove or Hide on any item.</span>
@@ -205,7 +206,7 @@
 
         <!-- Bottom Drag-and-Drop Hint inside Left Rail -->
         <div class="rail-footer">
-          <span>Tip: Drag &amp; drop any <strong>.html</strong> file anywhere on this dashboard</span>
+          <button type="button" class="rail-link-btn" id="btn-toggle-compromise">Show compromise tips</button>
           <a href="https://github.com/kannaary" target="_blank" rel="noopener">by Elena Dragolici</a>
         </div>
       </aside>
