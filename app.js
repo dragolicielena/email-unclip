@@ -1080,7 +1080,7 @@
       els.clipPill.textContent = "+" + fmtKb(diffBytes) + " over clip";
       els.previewClipBanner.hidden = false;
       els.previewClipDetail.textContent =
-        "Currently " + fmtKb(diffBytes) + " over 102 KB. Click Clean Safe Bloat or check Clutter / Empty Space on the left.";
+        "Currently " + fmtKb(diffBytes) + " over 102 KB. Click 1. Safe Cleanup or click any yellow blank gap below to trim.";
     } else if (curr >= WARN_BYTES) {
       els.kpiSizeBar.classList.add("is-canary");
       els.clipPill.classList.add("is-warn");
