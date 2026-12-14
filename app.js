@@ -45,14 +45,16 @@
 
   const els = {
     statCurrent: document.getElementById("stat-current"),
-    statSavedInline: document.getElementById("stat-saved-inline"),
     kpiSizeBar: document.getElementById("kpi-size-bar"),
     clipPill: document.getElementById("clip-status-pill"),
-    contentPill: document.getElementById("content-integrity-pill"),
     unsubStatus: document.getElementById("unsub-status-text"),
     advisorCard: document.getElementById("advisor-card"),
+    advisorPillIcon: document.getElementById("advisor-pill-icon"),
+    advisorPillText: document.getElementById("advisor-pill-text"),
     advisorHeadline: document.getElementById("advisor-headline"),
-    advisorTipsList: document.getElementById("advisor-tips-list"),
+    btnAdvisorMain: document.getElementById("btn-advisor-main"),
+    advisorBtnText: document.getElementById("advisor-btn-text"),
+    advisorCaption: document.getElementById("advisor-caption"),
     tipsFlaggedCount: document.getElementById("tips-flagged-count"),
     tipsModal: document.getElementById("tips-modal"),
     tipsSearchInput: document.getElementById("tips-search-input"),
@@ -81,7 +83,6 @@
     base64Card: document.getElementById("base64-card"),
     base64List: document.getElementById("base64-list"),
     sectionsList: document.getElementById("sections-list"),
-    aiSummaryText: document.getElementById("ai-summary-text"),
     previewFrame: document.getElementById("email-preview-frame"),
     toggleHighlightSpace: document.getElementById("toggle-highlight-space"),
     viewDesktop: document.getElementById("view-desktop"),
@@ -529,7 +530,7 @@
         el.setAttribute("data-eu-spacer", "1");
         el.setAttribute(
           "data-eu-spacer-label",
-          "EMPTY SPACE · " + estimateSpacerHeight(el) + "px · Click to remove (-" + fmtKb(spBytes) + ")"
+          "\u2702  Empty space: " + estimateSpacerHeight(el) + "px (-" + fmtKb(spBytes) + ")"
         );
         taggedSpacers.add(el);
       } else {
@@ -548,7 +549,7 @@
             nested.setAttribute("data-eu-spacer", "1");
             nested.setAttribute(
               "data-eu-spacer-label",
-              "EMPTY SPACE · " + estimateSpacerHeight(nested) + "px · Click to remove (-" + fmtKb(nBytes) + ")"
+              "\u2702  Empty space: " + estimateSpacerHeight(nested) + "px (-" + fmtKb(nBytes) + ")"
             );
             taggedSpacers.add(nested);
           }
@@ -834,8 +835,7 @@
       : a.spacers.filter((sp) => !state.excludedSpacers.has(sp.id));
     const remBytes = remainingSp.reduce((s, x) => s + x.bytes, 0);
     const remPx = remainingSp.reduce((s, x) => s + x.heightPx, 0);
-    els.homeStatSpace.textContent =
-      remainingSp.length + (remainingSp.length === 1 ? " gap" : " gaps");
+    els.homeStatSpace.textContent = fmtKb(remBytes);
     if (state.activeCategory === "space") {
       els.drillBadge.textContent = remainingSp.length + " gaps · " + remPx + "px";
     }
@@ -928,12 +928,10 @@
   function renderSectionHierarchy(a) {
     const keptSections = a.sections.filter((s) => !state.excludedSections.has(s.id));
     const totalSecBytes = keptSections.reduce((s, x) => s + x.bytes, 0);
-    els.homeStatSections.textContent = keptSections.length + " blocks";
-    els.homeSubSections.textContent = keptSections.length
-      ? "Heaviest: " + keptSections[0].label + " (" + fmtKb(keptSections[0].bytes) + ")"
-      : "All sections hidden";
+    els.homeStatSections.textContent = fmtKb(totalSecBytes);
+    els.homeSubSections.textContent = keptSections.length + " blocks";
     if (state.activeCategory === "sections") {
-      els.drillBadge.textContent = keptSections.length + " sections";
+      els.drillBadge.textContent = keptSections.length + " blocks";
     }
     if (!a.sections.length) {
       els.sectionsList.innerHTML = `<div class="hier-item"><span class="hier-name">No multi-section table layout detected.</span></div>`;
@@ -999,18 +997,14 @@
   [data-eu-spacer="1"] {
     position: relative !important;
     cursor: pointer !important;
-    outline: 1.5px dashed #C79F00 !important;
-    background: repeating-linear-gradient(
-      -45deg,
-      rgba(255, 211, 0, 0.24),
-      rgba(255, 211, 0, 0.24) 8px,
-      rgba(255, 211, 0, 0.10) 8px,
-      rgba(255, 211, 0, 0.10) 16px
-    ) !important;
+    outline: 1.5px dashed #DEC66B !important;
+    outline-offset: -1px !important;
+    background: #FDF5CC !important;
+    transition: background-color 120ms ease, outline-color 120ms ease !important;
   }
   [data-eu-spacer="1"]:hover {
-    outline: 2px solid #C03221 !important;
-    background: rgba(255, 211, 0, 0.42) !important;
+    outline-color: #C49E24 !important;
+    background: #FCEBA0 !important;
   }
   [data-eu-spacer="1"] td {
     background: transparent !important;
@@ -1021,16 +1015,13 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    background: #FFD300;
-    color: #1A2B1E;
-    font-family: ui-monospace, monospace;
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 9px;
-    border-radius: 999px;
+    color: #7D6412;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
     white-space: nowrap;
     pointer-events: none;
-    box-shadow: 0 2px 6px rgba(26, 43, 30, 0.14);
   }`
       : ""
   }
@@ -1098,10 +1089,8 @@
     const saved = Math.max(0, orig - curr);
     const savedPct = orig ? Math.round((saved / orig) * 100) : 0;
 
-    // Compact Size Summary
+    // File Details Size Bar
     els.statCurrent.textContent = fmtKb(curr);
-    els.statSavedInline.textContent =
-      saved > 0 ? "-" + fmtKb(saved) + " (" + savedPct + "% lighter)" : "Original: " + fmtKb(orig);
 
     const sizeBarPct = Math.min(100, (curr / GMAIL_CLIP_BYTES) * 100);
     els.kpiSizeBar.style.width = sizeBarPct.toFixed(1) + "%";
@@ -1112,22 +1101,16 @@
     if (curr > GMAIL_CLIP_BYTES) {
       els.kpiSizeBar.classList.add("is-danger");
       els.clipPill.classList.add("is-danger");
-      els.clipPill.textContent = "+" + fmtKb(diffBytes) + " over clip";
+      els.clipPill.textContent = "(+" + fmtKb(diffBytes) + " over)";
     } else if (curr >= WARN_BYTES) {
       els.kpiSizeBar.classList.add("is-canary");
       els.clipPill.classList.add("is-warn");
-      els.clipPill.textContent = fmtKb(Math.abs(diffBytes)) + " buffer";
+      els.clipPill.textContent = "(" + fmtKb(Math.abs(diffBytes)) + " buffer)";
     } else {
       els.kpiSizeBar.classList.add("is-green");
       els.clipPill.classList.add("is-safe");
-      els.clipPill.textContent = "Safe (" + fmtKb(Math.abs(diffBytes)) + " under)";
+      els.clipPill.textContent = "(" + fmtKb(Math.abs(diffBytes)) + " under)";
     }
-
-    const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
-    els.contentPill.textContent =
-      wordsRemoved === 0
-        ? "All copy intact (0 words lost)"
-        : wordsRemoved + " words hidden";
 
     // Unsubscribe clip-line placement check
     const unsubMatch = cleanResult.html.toLowerCase().indexOf("unsubscribe");
@@ -1168,11 +1151,8 @@
           .filter((sp) => !state.excludedSpacers.has(sp.id))
           .reduce((sum, sp) => sum + sp.bytes, 0);
 
-    // Update Human Email Advisor Panel
+    // Update Cream Email Advisor Hero Card
     renderAdvisorPanel(cleanResult, a, remainingCodeFat, remainingSpace, remainingMso);
-
-    // AI Inbox Summary
-    els.aiSummaryText.textContent = cleanResult.aiSummary;
 
     // Live Preview iframe
     els.previewFrame.srcdoc = buildPreviewHtml(previewResult.html);
@@ -1298,13 +1278,13 @@
     });
 
     const activeEntries = entries.filter((e) => !e.removed);
-    els.homeStatHierarchy.textContent = activeEntries.length + " items";
     if (activeEntries.length) {
       const top = activeEntries[0];
-      const topPct = a.originalBytes ? Math.round((top.bytes / a.originalBytes) * 100) : 0;
-      els.homeSubHierarchy.textContent = "#1: " + top.label + " (" + fmtKb(top.bytes) + ", " + topPct + "%)";
+      els.homeStatHierarchy.textContent = fmtKb(top.bytes);
+      els.homeSubHierarchy.textContent = top.label.replace(/^Section:\s*/i, "");
     } else {
-      els.homeSubHierarchy.textContent = "All items cleaned.";
+      els.homeStatHierarchy.textContent = "0.0 KB";
+      els.homeSubHierarchy.textContent = "All clean";
     }
     if (state.activeCategory === "hierarchy") {
       els.drillBadge.textContent = activeEntries.length + " items";
@@ -1482,7 +1462,6 @@
     const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
     const remainingSafe = remainingCodeFat + remainingSpace;
 
-    // Run full 200-tip live audit against current HTML
     const matchedMap =
       typeof window.runEmailTipsAudit === "function"
         ? window.runEmailTipsAudit(
@@ -1500,114 +1479,37 @@
 
     els.advisorCard.classList.toggle("is-safe", !stillOver);
 
-    // 1. Conversational Human Headline
     if (stillOver) {
-      if (remainingSafe >= 1024) {
-        const afterEasy = Math.max(0, curr - remainingSafe);
-        els.advisorHeadline.innerHTML =
-          afterEasy <= GMAIL_CLIP_BYTES
-            ? `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong> (${matchedMap.size} of 200 checks flagged). Safe cleanup alone gets you under 102 KB:`
-            : `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong> (${matchedMap.size} of 200 checks flagged). Easy cleanup saves ${fmtKb(remainingSafe)}, plus smart compromises below:`;
-      } else {
-        els.advisorHeadline.innerHTML =
-          `No easy clutter left, still <strong>${fmtKb(diffBytes)} over 102 KB</strong> (${matchedMap.size} of 200 checks flagged). Best compromises for this email:`;
-      }
-    } else {
-      els.advisorHeadline.innerHTML =
-        `Under Gmail's 102 KB limit (<strong>${fmtKb(diffBytes)} buffer</strong>, ${wordsRemoved === 0 ? "all copy intact" : wordsRemoved + " words trimmed"}) · <strong>${matchedMap.size}</strong> polish check(s) spotted from 200 rules:`;
-    }
+      els.advisorPillIcon.textContent = "\u26A0";
+      els.advisorPillText.textContent = "Your email is " + fmtKb(diffBytes) + " over Gmail's limit.";
 
-    // 2. Always Build 3 Crisp Live Tip Cards Tailored to THIS Exact HTML
-    const cards = [];
-    const libById = new Map((window.EMAIL_TIPS_LIBRARY || []).map((t) => [t.id, t]));
-
-    if (stillOver) {
-      // Tip A: Safe Invisible Clutter + Blank Gaps (if still available)
       if (remainingSafe >= 512) {
-        const parts = [];
-        if (remainingCodeFat >= 512) parts.push("invisible clutter (-" + fmtKb(remainingCodeFat) + ")");
-        if (remainingSpace >= 512) {
-          const remSp = state.toggles.collapseAllSpacers
-            ? []
-            : a.spacers.filter((s) => !state.excludedSpacers.has(s.id));
-          const remPx = remSp.reduce((s, x) => s + x.heightPx, 0);
-          parts.push(remSp.length + " blank gaps (" + remPx + "px, -" + fmtKb(remainingSpace) + ")");
-        }
-        cards.push({
-          title: "Step 1: Strip easy invisible weight",
-          badge: "Saves " + fmtKb(remainingSafe),
-          body: "Remove " + parts.join(" + ") + " first. Keeps 100% of your copy and images intact.",
-          actionAttr: 'data-advisor-preset="gaps"',
-          actionLabel: "Apply safe cleanup",
-          isCompromise: false,
-        });
+        els.advisorHeadline.innerHTML = "Let's bring it under<br>102 KB safely.";
+        els.advisorBtnText.textContent = "Apply Safe Cleanup · Saves " + fmtKb(remainingSafe);
+        els.btnAdvisorMain.setAttribute("data-advisor-mode", "safe");
+        els.advisorCaption.textContent = "Removes invisible weight & empty gaps · 100% safe";
+      } else if (remainingMso >= 3072) {
+        els.advisorHeadline.innerHTML = "Skip old Outlook<br>or pick a compromise.";
+        els.advisorBtnText.textContent = "Skip Old Outlook · Saves " + fmtKb(remainingMso);
+        els.btnAdvisorMain.setAttribute("data-advisor-mode", "outlook");
+        els.advisorCaption.textContent = "Safe for B2C (Gmail & iPhone) · Keep for corporate B2B Outlook";
+      } else {
+        els.advisorHeadline.innerHTML = "No easy clutter left.<br>Let's pick a compromise.";
+        els.advisorBtnText.textContent = "Review Biggest Sections & Tips";
+        els.btnAdvisorMain.setAttribute("data-advisor-mode", "compromise");
+        els.advisorCaption.textContent = "Open your heaviest blocks or tailored 200-tip compromises";
       }
-
-      // Tip B: Big structural wins & compromises from THIS email
-      const compromises = buildCompromiseTips(cleanResult, a);
-      compromises.forEach((c) => {
-        if (cards.length < 3) {
-          cards.push({
-            title: c.title,
-            badge: c.impact,
-            body: c.body,
-            actionAttr: c.actionAttr || "",
-            actionLabel: c.actionLabel || "",
-            isCompromise: true,
-          });
-        }
-      });
     } else {
-      // Under 102 KB: Surface top REAL non-weight issues flagged from the 200-tip audit!
-      const livePolish = [...matchedMap.values()]
-        .filter((m) => m.tipId !== 1 && m.tipId !== 104)
-        .sort((x, y) => x.priority - y.priority);
-
-      livePolish.slice(0, 3).forEach((m) => {
-        const tipObj = libById.get(m.tipId);
-        if (!tipObj) return;
-        cards.push({
-          title: tipObj.title,
-          badge: m.impact,
-          body: m.detail || tipObj.body,
-          actionAttr: m.actionAttr || "",
-          actionLabel: m.actionLabel || "",
-          isCompromise: m.priority === 1,
-        });
-      });
-
-      if (cards.length < 3) {
-        cards.push({
-          title: "Gmail clipping check passed",
-          badge: fmtKb(diffBytes) + " buffer",
-          body: "Your HTML and unsubscribe footer will render completely in Gmail without getting cut off.",
-          isCompromise: false,
-        });
-      }
-      if (cards.length < 3) {
-        cards.push({
-          title: "Ready to paste back into your ESP",
-          badge: "0 uploads",
-          body: "Click Copy Clean HTML or Download .html at the top right and paste directly into Stripo, Klaviyo, HubSpot, or Brevo.",
-          isCompromise: false,
-        });
-      }
+      els.advisorPillIcon.textContent = "\u2713";
+      els.advisorPillText.textContent = "Safely " + fmtKb(diffBytes) + " under Gmail's 102 KB limit.";
+      els.advisorHeadline.innerHTML = "Your email is ready<br>to send safely.";
+      els.advisorBtnText.textContent = "Copy Clean HTML (" + fmtKb(curr) + ")";
+      els.btnAdvisorMain.setAttribute("data-advisor-mode", "copy");
+      els.advisorCaption.textContent =
+        (wordsRemoved === 0 ? "All copy intact (0 words lost)" : wordsRemoved + " words hidden") +
+        " · Unsubscribe protected";
     }
 
-    els.advisorTipsList.innerHTML = cards
-      .slice(0, 2)
-      .map(
-        (c) =>
-          `<li>` +
-          `<div><strong>${formatTipText(c.title)} (${escapeHtml(c.badge)}):</strong> ${formatTipText(c.body)}</div>` +
-          (c.actionAttr
-            ? `<button type="button" class="adv-inline-btn" ${c.actionAttr}>${escapeHtml(c.actionLabel)}</button>`
-            : "") +
-          `</li>`
-      )
-      .join("");
-
-    // Keep 200-Tip Library Modal in sync if currently open
     if (els.tipsModal && !els.tipsModal.hidden) {
       renderTipsLibraryModal();
     }
@@ -1813,24 +1715,31 @@
     }
   });
 
-  // 2 Quick Cleanup Buttons
-  document.getElementById("btn-preset-safe").addEventListener("click", () => {
-    state.toggles.pruneUnusedCss = true;
-    state.toggles.stripComments = true;
-    state.toggles.stripWhitespace = true;
-    state.toggles.stripEspAttrs = true;
-    renderAll();
-    showToast("Safe bloat cleaned (100% identical look, Outlook safe)");
-  });
-
-  document.getElementById("btn-preset-gaps").addEventListener("click", () => {
-    state.toggles.pruneUnusedCss = true;
-    state.toggles.stripComments = true;
-    state.toggles.stripWhitespace = true;
-    state.toggles.stripEspAttrs = true;
-    state.toggles.collapseAllSpacers = true;
-    renderAll();
-    showToast("Safe bloat + blank gaps removed (0 words lost)");
+  // Main Green Advisor Action Button
+  els.btnAdvisorMain.addEventListener("click", async () => {
+    const mode = els.btnAdvisorMain.getAttribute("data-advisor-mode");
+    if (mode === "safe") {
+      state.toggles.pruneUnusedCss = true;
+      state.toggles.stripComments = true;
+      state.toggles.stripWhitespace = true;
+      state.toggles.stripEspAttrs = true;
+      state.toggles.collapseAllSpacers = true;
+      renderAll();
+      showToast("Safe cleanup applied (0 words lost)");
+    } else if (mode === "outlook") {
+      state.toggles.stripMsoComments = true;
+      renderAll();
+      showToast("Removed legacy Desktop Outlook fallback code");
+    } else if (mode === "compromise") {
+      openCategory("hierarchy");
+    } else if (mode === "copy") {
+      try {
+        await navigator.clipboard.writeText(state.lastSlimHtml);
+        showToast("Copied clean HTML (" + fmtKb(byteSize(state.lastSlimHtml)) + ")");
+      } catch (_) {
+        showToast("Clipboard blocked. Use Download instead.");
+      }
+    }
   });
 
   document.getElementById("btn-reset-toggles").addEventListener("click", () => {
@@ -1950,42 +1859,6 @@
 
   els.btnBackCategories.addEventListener("click", () => {
     openCategory(null);
-  });
-
-  // Inline action buttons inside the Big Human Advisor Tips Panel
-  els.advisorTipsList.addEventListener("click", (e) => {
-    const presetBtn = e.target.closest("[data-advisor-preset]");
-    if (presetBtn) {
-      state.toggles.pruneUnusedCss = true;
-      state.toggles.stripComments = true;
-      state.toggles.stripWhitespace = true;
-      state.toggles.stripEspAttrs = true;
-      state.toggles.collapseAllSpacers = true;
-      renderAll();
-      showToast("Applied safe cleanup + blank gaps removed (0 words lost)");
-      return;
-    }
-    const toggleBtn = e.target.closest("[data-comp-toggle]");
-    if (toggleBtn) {
-      const key = toggleBtn.getAttribute("data-comp-toggle");
-      state.toggles[key] = true;
-      renderAll();
-      return;
-    }
-    const secBtn = e.target.closest("[data-comp-section]");
-    if (secBtn) {
-      const id = secBtn.getAttribute("data-comp-section");
-      const sec = state.analysis && state.analysis.sections.find((s) => s.id === id);
-      state.excludedSections.add(id);
-      renderAll();
-      showToast(
-        "Previewing without " + (sec ? sec.label : "section"),
-        () => {
-          state.excludedSections.delete(id);
-          renderAll();
-        }
-      );
-    }
   });
 
   // 200-Tip Library Modal Wiring

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>email-unclip | Email Weight &amp; Space Studio</title>
-  <meta name="description" content="Upload your HTML email, see what occupies the most space, clean safe bloat, and copy clean HTML under Gmail's 102 KB clip limit.">
+  <meta name="description" content="Bring your HTML email safely under Gmail's 102 KB limit. Removes invisible weight and empty gaps without compromising your content.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -12,132 +12,144 @@
 </head>
 <body>
   <div class="studio-shell" id="drop-zone">
-    <!-- LEFT SIDE: 1. Upload/Copy -> 2. What Occupies Space & Clean -> 3. Email Advisor -->
-    <aside class="left-pane" aria-label="Email cleanup controls">
-      <div class="left-scroll">
-        <!-- Brand Row -->
-        <div class="brand-row">
-          <a class="brand-mark" href="index.html">
-            <span class="brand-dot" aria-hidden="true"></span>
-            <span>email-unclip</span>
-          </a>
-          <div class="brand-right">
-            <span class="privacy-note" title="Runs 100% locally in your browser. Nothing is uploaded.">100% local</span>
-            <button type="button" class="quiet-link" id="btn-reset-toggles">Reset</button>
-          </div>
-        </div>
-
-        <!-- 1. TOP LEFT: Clear Upload & Copy Clean HTML Buttons -->
-        <section class="block-actions" aria-label="Upload and export">
+    <!-- LEFT SIDE: Header + Cream Email Advisor Card + Clean File Details Card -->
+    <aside class="left-pane" aria-label="Email advisor and file details">
+      <!-- Top Single-Row Header -->
+      <header class="left-topbar">
+        <a class="brand-mark" href="index.html">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span>email-unclip</span>
+        </a>
+        <div class="topbar-btns">
           <input type="file" id="file-input" accept=".html,.htm,.eml,text/html" hidden>
-          <div class="primary-pair">
-            <button type="button" class="btn btn-dark btn-lg" id="btn-upload-trigger">Upload .html</button>
-            <button type="button" class="btn btn-primary btn-lg" id="btn-copy-html">Copy Clean HTML</button>
-          </div>
-          <div class="secondary-links">
-            <button type="button" class="quiet-link" id="btn-open-paste">Paste HTML</button>
-            <span aria-hidden="true">&middot;</span>
-            <button type="button" class="quiet-link" id="btn-download-html">Download .html</button>
-            <span aria-hidden="true">&middot;</span>
-            <button type="button" class="quiet-link" id="btn-load-sample">Load sample</button>
+          <button type="button" class="top-outline-btn" id="btn-upload-trigger">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10.5V2.5M8 2.5L4.75 5.75M8 2.5L11.25 5.75M2.5 11.5V12.5C2.5 13.05 2.95 13.5 3.5 13.5H12.5C13.05 13.5 13.5 13.05 13.5 12.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Upload .html</span>
+          </button>
+          <button type="button" class="top-outline-btn" id="btn-copy-html">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 5.5V3.5C10.5 2.95 10.05 2.5 9.5 2.5H3.5C2.95 2.5 2.5 2.95 2.5 3.5V9.5C2.5 10.05 2.95 10.5 3.5 10.5H5.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            <span>Copy Clean HTML</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="left-scroll">
+        <!-- CARD 1: Warm Cream EMAIL ADVISOR Centerpiece -->
+        <section class="advisor-hero" id="advisor-card" aria-label="Email advisor">
+          <span class="advisor-eyebrow">EMAIL ADVISOR</span>
+
+          <div class="advisor-portrait-wrap">
+            <img src="assets/advisor-avatar.png" alt="Email Advisor" width="148" height="148" class="advisor-img">
+            <span class="advisor-status-dot" aria-hidden="true"></span>
           </div>
 
-          <!-- Clean Minimal Size Readout (No Box!) -->
-          <div class="size-meter">
-            <div class="size-top">
-              <div>
-                <strong class="size-val" id="stat-current">0.0 KB</strong>
-                <span class="size-limit">/ 102 KB Gmail limit</span>
-              </div>
-              <span class="size-status is-danger" id="clip-status-pill">Checking...</span>
-            </div>
-            <div class="size-track">
-              <div class="size-fill is-danger" id="kpi-size-bar" style="width:100%"></div>
-            </div>
-            <div class="size-foot">
-              <span id="unsub-status-text">Checking unsubscribe...</span>
-              <span class="saved-note" id="stat-saved-inline"></span>
-            </div>
+          <!-- Soft Yellow Warning / Green Safe Pill -->
+          <div class="advisor-pill" id="advisor-status-pill">
+            <span class="pill-icon" id="advisor-pill-icon" aria-hidden="true">&#9888;</span>
+            <span id="advisor-pill-text">Analyzing your email...</span>
           </div>
+
+          <!-- Bold Friendly 2-Line Headline -->
+          <h1 class="advisor-title" id="advisor-headline">Let's bring it under<br>102 KB safely.</h1>
+
+          <!-- Vibrant Primary Action Button -->
+          <button type="button" class="advisor-primary-btn" id="btn-advisor-main">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M9.2 1.8L3.4 9H7.8L6.8 14.2L12.6 7H8.2L9.2 1.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            <span id="advisor-btn-text">Apply Safe Cleanup</span>
+          </button>
+
+          <!-- Reassurance Sub-Caption -->
+          <p class="advisor-caption" id="advisor-caption">Removes invisible weight &amp; empty gaps · 100% safe</p>
         </section>
 
-        <!-- 2. MIDDLE LEFT: What Occupies Space & How to Clean -->
-        <section class="block-space" aria-label="What occupies space and how to clean">
-          <!-- Drill-In Header (only visible when inside a category) -->
-          <div class="drill-header" id="drill-header" hidden>
-            <button type="button" class="back-btn" id="btn-back-categories">&larr; Back</button>
-            <div class="drill-title-row">
-              <h2 id="drill-title">Category</h2>
+        <!-- CARD 2: Clean Soft-Grey FILE DETAILS Card (with Smooth Drill-In) -->
+        <section class="details-card" aria-label="File details and breakdown">
+          <!-- Compact Size + Progress Bar -->
+          <div class="details-size-head">
+            <div class="details-size-line">
+              <strong class="details-kb" id="stat-current">0.0 KB</strong>
+              <span class="details-limit">/ 102 KB limit</span>
+              <span class="details-delta is-danger" id="clip-status-pill">(checking...)</span>
+            </div>
+            <div class="details-bar-track">
+              <div class="details-bar-fill is-danger" id="kpi-size-bar" style="width:100%"></div>
+            </div>
+            <div class="details-unsub-line" id="unsub-status-text">Checking unsubscribe placement...</div>
+          </div>
+
+          <!-- HOME VIEW inside File Details Card -->
+          <div class="details-body" id="panel-home">
+            <div class="details-subhead">File Details</div>
+
+            <div class="detail-rows">
+              <button type="button" class="detail-row" data-open-cat="hierarchy">
+                <div class="detail-row-left">
+                  <span class="detail-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="M14.5 3.5L16.5 5.5L8.2 13.8C7.6 14.4 6.8 14.8 6 14.9L4 15.2L4.3 13.2C4.4 12.4 4.8 11.6 5.4 11L14.5 3.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12.3 5.7L14.3 7.7" stroke="currentColor" stroke-width="1.5"/></svg>
+                  </span>
+                  <div class="detail-row-text">
+                    <span class="detail-row-title">Biggest space</span>
+                    <span class="detail-row-sub" id="home-sub-hierarchy">Unused styling</span>
+                  </div>
+                </div>
+                <span class="detail-row-val" id="home-stat-hierarchy">0.0 KB</span>
+              </button>
+
+              <button type="button" class="detail-row" data-open-cat="clutter">
+                <div class="detail-row-left">
+                  <span class="detail-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><ellipse cx="10" cy="11.2" rx="4.2" ry="5" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 6.8C7.5 5.3 8.6 4.2 10 4.2C11.4 4.2 12.5 5.3 12.5 6.8" stroke="currentColor" stroke-width="1.5"/><path d="M4 9H6M14 9H16M3.8 12.5H5.8M14.2 12.5H16.2M5 15.5L6.8 14.2M15 15.5L13.2 14.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                  </span>
+                  <div class="detail-row-text">
+                    <span class="detail-row-title">Invisible clutter</span>
+                  </div>
+                </div>
+                <span class="detail-row-val" id="home-stat-clutter">0.0 KB</span>
+              </button>
+
+              <button type="button" class="detail-row" data-open-cat="space">
+                <div class="detail-row-left">
+                  <span class="detail-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="M4 7V4H7M13 4H16V7M16 13V16H13M7 16H4V13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <div class="detail-row-text">
+                    <span class="detail-row-title">Empty space</span>
+                  </div>
+                </div>
+                <span class="detail-row-val" id="home-stat-space">0.0 KB</span>
+              </button>
+
+              <button type="button" class="detail-row" data-open-cat="sections">
+                <div class="detail-row-left">
+                  <span class="detail-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><rect x="3.5" y="4" width="13" height="4.5" rx="1.4" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="11.5" width="13" height="4.5" rx="1.4" stroke="currentColor" stroke-width="1.5"/></svg>
+                  </span>
+                  <div class="detail-row-text">
+                    <span class="detail-row-title">Email sections</span>
+                    <span class="detail-row-sub" id="home-sub-sections">6 blocks</span>
+                  </div>
+                </div>
+                <span class="detail-row-val" id="home-stat-sections">0.0 KB</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- DRILL-IN VIEW inside File Details Card -->
+          <div class="drill-wrap" id="drill-header" hidden>
+            <div class="drill-top">
+              <button type="button" class="back-btn" id="btn-back-categories">&larr; File Details</button>
               <span class="drill-pill" id="drill-badge">0 KB</span>
             </div>
+            <h3 class="drill-title" id="drill-title">Category</h3>
           </div>
 
-          <!-- HOME VIEW: Big Calm Category Tiles -->
-          <div class="category-home" id="panel-home">
-            <div class="block-head">
-              <h2>What occupies space</h2>
-              <div class="quick-clean-row">
-                <button type="button" class="chip-btn is-green" id="btn-preset-safe">Clean safe bloat</button>
-                <button type="button" class="chip-btn" id="btn-preset-gaps">+ Blank gaps</button>
-              </div>
-            </div>
-
-            <div class="category-list">
-              <button type="button" class="cat-tile" data-open-cat="hierarchy">
-                <div class="cat-tile-main">
-                  <span class="cat-tile-title">Biggest Space Hogs</span>
-                  <span class="cat-tile-sub" id="home-sub-hierarchy">Everything ranked heaviest first</span>
-                </div>
-                <div class="cat-tile-right">
-                  <strong class="cat-tile-val" id="home-stat-hierarchy">0 items</strong>
-                  <span class="cat-tile-arrow" aria-hidden="true">&rarr;</span>
-                </div>
-              </button>
-
-              <button type="button" class="cat-tile" data-open-cat="clutter">
-                <div class="cat-tile-main">
-                  <span class="cat-tile-title">Invisible Clutter</span>
-                  <span class="cat-tile-sub">Unused styles, builder notes, old Outlook code</span>
-                </div>
-                <div class="cat-tile-right">
-                  <strong class="cat-tile-val" id="home-stat-clutter">0.0 KB</strong>
-                  <span class="cat-tile-arrow" aria-hidden="true">&rarr;</span>
-                </div>
-              </button>
-
-              <button type="button" class="cat-tile" data-open-cat="space">
-                <div class="cat-tile-main">
-                  <span class="cat-tile-title">Empty Space &amp; Gaps</span>
-                  <span class="cat-tile-sub">Blank vertical gaps (0 words removed)</span>
-                </div>
-                <div class="cat-tile-right">
-                  <strong class="cat-tile-val" id="home-stat-space">0 gaps</strong>
-                  <span class="cat-tile-arrow" aria-hidden="true">&rarr;</span>
-                </div>
-              </button>
-
-              <button type="button" class="cat-tile" data-open-cat="sections">
-                <div class="cat-tile-main">
-                  <span class="cat-tile-title">Your Email Sections</span>
-                  <span class="cat-tile-sub" id="home-sub-sections">Hover any block to spot it on the right</span>
-                </div>
-                <div class="cat-tile-right">
-                  <strong class="cat-tile-val" id="home-stat-sections">0 blocks</strong>
-                  <span class="cat-tile-arrow" aria-hidden="true">&rarr;</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <!-- DETAIL VIEW 1: Unified Space & Weight Hierarchy -->
           <div class="detail-panel" id="panel-hierarchy" hidden>
             <p class="detail-hint">Ranked heaviest first. Click Remove or Hide on any item.</p>
             <div class="clean-list" id="unified-hierarchy-list"></div>
           </div>
 
-          <!-- DETAIL VIEW 2: Invisible Clutter + Pasted Images -->
           <div class="detail-panel" id="panel-clutter" hidden>
-            <p class="detail-hint">Safe invisible cleanup that trims size without changing how your email looks.</p>
+            <p class="detail-hint">Safe cleanup that trims bytes without changing what subscribers see.</p>
             <div class="clean-list" id="code-fat-list"></div>
             <p class="already-clean-note" id="code-already-clean" hidden></p>
 
@@ -150,9 +162,8 @@
             </div>
           </div>
 
-          <!-- DETAIL VIEW 3: Empty Space & Tall Gaps -->
           <div class="detail-panel" id="panel-space" hidden>
-            <p class="detail-hint">Hover to spot in yellow on the email, or click any yellow gap directly on the right.</p>
+            <p class="detail-hint">Hover to spot on the email, or click any yellow gap directly on the right.</p>
             <div class="clean-list" id="neg-space-toggles"></div>
             <div class="sub-list-head" id="spacer-items-head" hidden>
               <span>Blank gaps found</span>
@@ -161,62 +172,27 @@
             <div class="clean-list" id="spacer-items-list"></div>
           </div>
 
-          <!-- DETAIL VIEW 4: Your Email Sections -->
           <div class="detail-panel" id="panel-sections" hidden>
-            <p class="detail-hint">Hover to highlight on the email. Hide a block only if clutter and blank gaps are not enough.</p>
+            <p class="detail-hint">Hover to highlight on the email. Hide a block only if clutter and gaps are not enough.</p>
             <div class="clean-list" id="sections-list"></div>
           </div>
-        </section>
 
-        <!-- 3. BENEATH: Calm Human Email Advisor (Face + Simple Tips + 200-Tip Library Link) -->
-        <section class="advisor-panel" id="advisor-card" aria-label="Email advisor">
-          <div class="advisor-head">
-            <div class="advisor-face" aria-hidden="true">
-              <svg viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="44" cy="44" r="42" fill="#FFFFFF" stroke="#FFD300" stroke-width="2.8"/>
-                <path d="M21 43C21 26 30 16 44 16C58 16 67 26 67 43L65 62C65 65 62 67 59 67H29C26 67 23 65 23 62L21 43Z" fill="#2A1F1D"/>
-                <path d="M16 82C18 67 28 61 44 61C60 61 70 67 72 82" fill="#228B22" stroke="#1A2B1E" stroke-width="2.4" stroke-linecap="round"/>
-                <path d="M36 62C39 67 49 67 52 62" stroke="#1A2B1E" stroke-width="2.2" stroke-linecap="round"/>
-                <rect x="38" y="54" width="12" height="11" rx="5" fill="#F2C8A8"/>
-                <circle cx="25" cy="44" r="4.5" fill="#F2C8A8"/>
-                <circle cx="63" cy="44" r="4.5" fill="#F2C8A8"/>
-                <path d="M26 40C26 28 33 22 44 22C55 22 62 28 62 40C62 52 54 60 44 60C34 60 26 52 26 40Z" fill="#F7D3B6" stroke="#1A2B1E" stroke-width="2.2"/>
-                <path d="M25 38C27 25 36 20 46 21C54 22 60 27 62 36C57 32 52 30 46 29C38 28 31 32 25 38Z" fill="#2A1F1D"/>
-                <path d="M33 36.5C35 35 38 35 40 36.5" stroke="#2A1F1D" stroke-width="2" stroke-linecap="round"/>
-                <path d="M48 36.5C50 35 53 35 55 36.5" stroke="#2A1F1D" stroke-width="2" stroke-linecap="round"/>
-                <circle cx="36.5" cy="41.5" r="2.6" fill="#1A2B1E"/>
-                <circle cx="51.5" cy="41.5" r="2.6" fill="#1A2B1E"/>
-                <circle cx="35.7" cy="40.6" r="0.9" fill="#FFFFFF"/>
-                <circle cx="50.7" cy="40.6" r="0.9" fill="#FFFFFF"/>
-                <ellipse cx="32.5" cy="46.5" rx="3.4" ry="1.9" fill="#E99A8B" fill-opacity="0.45"/>
-                <ellipse cx="55.5" cy="46.5" rx="3.4" ry="1.9" fill="#E99A8B" fill-opacity="0.45"/>
-                <path d="M38.5 49.5C40.5 53 47.5 53 49.5 49.5" stroke="#1A2B1E" stroke-width="2.2" stroke-linecap="round"/>
-              </svg>
-            </div>
-            <div>
-              <span class="advisor-kicker">Email Advisor</span>
-              <p class="advisor-msg" id="advisor-headline">Analyzing your email...</p>
-            </div>
-          </div>
-
-          <ul class="advisor-list" id="advisor-tips-list"></ul>
-
-          <div class="advisor-foot">
-            <button type="button" class="advisor-all-btn" id="btn-open-tips-library">
-              Browse all 200 tips (<span id="tips-flagged-count">0</span> matched in this email) &rarr;
+          <!-- Card Bottom Bar: View X other tips -> + subtle utility actions -->
+          <div class="details-footer">
+            <button type="button" class="view-tips-link" id="btn-open-tips-library">
+              View <span id="tips-flagged-count">0</span> other tips &rarr;
             </button>
+            <div class="details-util-links">
+              <button type="button" class="quiet-link" id="btn-open-paste">Paste</button>
+              <button type="button" class="quiet-link" id="btn-download-html">Download</button>
+              <button type="button" class="quiet-link" id="btn-reset-toggles">Reset</button>
+            </div>
           </div>
         </section>
-
-        <!-- Quiet Footer -->
-        <div class="left-meta-foot">
-          <span id="content-integrity-pill">All copy intact</span>
-          <a href="https://github.com/kannaary" target="_blank" rel="noopener">by Elena Dragolici</a>
-        </div>
       </div>
     </aside>
 
-    <!-- RIGHT SIDE: PURE, CLEAN, FULL-HEIGHT LIVE EMAIL PREVIEW -->
+    <!-- RIGHT SIDE: Clean Top Controls + Pure Full-Height Email Preview -->
     <main class="right-pane" aria-label="Live email preview">
       <div class="preview-controls">
         <div class="seg-group" role="group" aria-label="Viewport size">
@@ -227,9 +203,7 @@
           <input type="checkbox" id="toggle-highlight-space" checked>
           <span>Highlight blank gaps</span>
         </label>
-        <span class="ai-caption" id="ai-summary-wrap" title="What Apple Intelligence and Gmail AI read from your top visible lines">
-          <strong>AI preview:</strong> <span id="ai-summary-text">Loading...</span>
-        </span>
+        <button type="button" class="quiet-link sample-right-link" id="btn-load-sample">Load sample</button>
       </div>
 
       <div class="canvas-stage" id="iframe-stage">
@@ -255,10 +229,10 @@
       </p>
       <textarea id="paste-textarea" rows="12" placeholder="<!DOCTYPE html>... paste raw email HTML here"></textarea>
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline btn-sm" id="btn-paste-sample">Fill 131 KB Sample</button>
+        <button type="button" class="btn-modal-outline" id="btn-paste-sample">Fill 131 KB Sample</button>
         <div style="display:flex; gap:10px;">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-modal">Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-analyze-paste">Analyze Email</button>
+          <button type="button" class="btn-modal-outline" id="btn-cancel-modal">Cancel</button>
+          <button type="button" class="btn-modal-primary" id="btn-analyze-paste">Analyze Email</button>
         </div>
       </div>
     </div>
