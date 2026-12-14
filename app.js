@@ -38,6 +38,9 @@
     viewport: "desktop",
     lastSlimHtml: "",
     lastResult: null,
+    lastMatchedTips: new Map(),
+    tipsFilter: "flagged",
+    tipsQuery: "",
   };
 
   const els = {
@@ -55,6 +58,12 @@
     advisorCard: document.getElementById("advisor-card"),
     advisorHeadline: document.getElementById("advisor-headline"),
     advisorTipsList: document.getElementById("advisor-tips-list"),
+    tipsFlaggedCount: document.getElementById("tips-flagged-count"),
+    tipsModal: document.getElementById("tips-modal"),
+    tipsSearchInput: document.getElementById("tips-search-input"),
+    tipsFilterRow: document.getElementById("tips-filter-row"),
+    tipsResultsMeta: document.getElementById("tips-results-meta"),
+    tipsModalList: document.getElementById("tips-modal-list"),
     compBar: document.getElementById("composition-bar"),
     compLegend: document.getElementById("composition-legend"),
     panelHome: document.getElementById("panel-home"),
@@ -1537,6 +1546,22 @@
     const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
     const remainingSafe = remainingCodeFat + remainingSpace;
 
+    // Run full 200-tip live audit against current HTML
+    const matchedMap =
+      typeof window.runEmailTipsAudit === "function"
+        ? window.runEmailTipsAudit(
+            cleanResult.html,
+            a,
+            state.toggles,
+            state.excludedSpacers,
+            state.excludedSections
+          )
+        : new Map();
+    state.lastMatchedTips = matchedMap;
+    if (els.tipsFlaggedCount) {
+      els.tipsFlaggedCount.textContent = String(matchedMap.size);
+    }
+
     els.advisorCard.classList.toggle("is-safe", !stillOver);
 
     // 1. Conversational Human Headline
@@ -1545,19 +1570,20 @@
         const afterEasy = Math.max(0, curr - remainingSafe);
         els.advisorHeadline.innerHTML =
           afterEasy <= GMAIL_CLIP_BYTES
-            ? `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong>, and safe cleanup alone can fix it without touching your content.`
-            : `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong>. Easy cleanup saves ${fmtKb(remainingSafe)}, and you will also need 1 smart compromise below.`;
+            ? `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong> (${matchedMap.size} of 200 checks flagged). Safe cleanup alone gets you under 102 KB:`
+            : `You are <strong>${fmtKb(diffBytes)} over Gmail's 102 KB limit</strong> (${matchedMap.size} of 200 checks flagged). Easy cleanup saves ${fmtKb(remainingSafe)}, plus smart compromises below:`;
       } else {
         els.advisorHeadline.innerHTML =
-          `No easy clutter left, and you are still <strong>${fmtKb(diffBytes)} over 102 KB</strong>. Here are the lowest-impact compromises for this email:`;
+          `No easy clutter left, still <strong>${fmtKb(diffBytes)} over 102 KB</strong> (${matchedMap.size} of 200 checks flagged). Best compromises for this email:`;
       }
     } else {
       els.advisorHeadline.innerHTML =
-        `Looking great! You are <strong>${fmtKb(diffBytes)} under Gmail's 102 KB limit</strong> with <strong>${wordsRemoved === 0 ? "all copy intact" : wordsRemoved + " words trimmed"}</strong>.`;
+        `Under Gmail's 102 KB limit (<strong>${fmtKb(diffBytes)} buffer</strong>, ${wordsRemoved === 0 ? "all copy intact" : wordsRemoved + " words trimmed"}) · <strong>${matchedMap.size}</strong> polish check(s) spotted from 200 rules:`;
     }
 
     // 2. Always Build 3 Crisp Live Tip Cards Tailored to THIS Exact HTML
     const cards = [];
+    const libById = new Map((window.EMAIL_TIPS_LIBRARY || []).map((t) => [t.id, t]));
 
     if (stillOver) {
       // Tip A: Safe Invisible Clutter + Blank Gaps (if still available)
@@ -1596,47 +1622,40 @@
         }
       });
     } else {
-      // Under 102 KB: Helpful final pre-send polish tips!
-      cards.push({
-        title: "Gmail clipping check passed",
-        badge: fmtKb(diffBytes) + " buffer",
-        body: "Your HTML and unsubscribe footer will render completely in Gmail without getting cut off.",
-        isCompromise: false,
+      // Under 102 KB: Surface top REAL non-weight issues flagged from the 200-tip audit!
+      const livePolish = [...matchedMap.values()]
+        .filter((m) => m.tipId !== 1 && m.tipId !== 104)
+        .sort((x, y) => x.priority - y.priority);
+
+      livePolish.slice(0, 3).forEach((m) => {
+        const tipObj = libById.get(m.tipId);
+        if (!tipObj) return;
+        cards.push({
+          title: tipObj.title,
+          badge: m.impact,
+          body: m.detail || tipObj.body,
+          actionAttr: m.actionAttr || "",
+          actionLabel: m.actionLabel || "",
+          isCompromise: m.priority === 1,
+        });
       });
 
-      if (remainingSpace >= 512) {
-        const remSp = a.spacers.filter((s) => !state.excludedSpacers.has(s.id));
-        const remPx = remSp.reduce((s, x) => s + x.heightPx, 0);
+      if (cards.length < 3) {
         cards.push({
-          title: "Optional: Tighten blank mobile scroll",
-          badge: remSp.length + " gaps · " + remPx + "px",
-          body: "You are already under 102 KB, so removing blank gaps is optional. Click any yellow bar on the preview to tighten spacing.",
-          actionAttr: 'data-advisor-preset="gaps"',
-          actionLabel: "Remove blank gaps",
-          isCompromise: false,
-        });
-      } else if (remainingMso >= 4096) {
-        cards.push({
-          title: "Old Outlook code kept safely",
-          badge: fmtKb(remainingMso) + " kept",
-          body: "Because you are already under 102 KB, we kept your legacy Windows Outlook fallback code intact for B2B safety.",
-          isCompromise: false,
-        });
-      } else {
-        cards.push({
-          title: "Check your AI inbox first 2 lines",
-          badge: "AI Summary",
-          body: "Glance at the AI Inbox Summary bar below to make sure your main offer shows up in the first 18 visible words.",
+          title: "Gmail clipping check passed",
+          badge: fmtKb(diffBytes) + " buffer",
+          body: "Your HTML and unsubscribe footer will render completely in Gmail without getting cut off.",
           isCompromise: false,
         });
       }
-
-      cards.push({
-        title: "Ready to paste back into your ESP",
-        badge: "0 uploads",
-        body: "Click Copy Clean HTML or Download .html at the top right and paste directly into Stripo, Klaviyo, HubSpot, or Brevo.",
-        isCompromise: false,
-      });
+      if (cards.length < 3) {
+        cards.push({
+          title: "Ready to paste back into your ESP",
+          badge: "0 uploads",
+          body: "Click Copy Clean HTML or Download .html at the top right and paste directly into Stripo, Klaviyo, HubSpot, or Brevo.",
+          isCompromise: false,
+        });
+      }
     }
 
     els.advisorTipsList.innerHTML = cards
@@ -1656,6 +1675,85 @@
             : "") +
           `</div>`
       )
+      .join("");
+
+    // Keep 200-Tip Library Modal in sync if currently open
+    if (els.tipsModal && !els.tipsModal.hidden) {
+      renderTipsLibraryModal();
+    }
+  }
+
+  function renderTipsLibraryModal() {
+    const lib = window.EMAIL_TIPS_LIBRARY || [];
+    const matched = state.lastMatchedTips || new Map();
+
+    const filters = [
+      { id: "flagged", label: "Flagged in your email (" + matched.size + ")", cls: "is-flagged-chip" },
+      { id: "all", label: "All 200 Tips" },
+      { id: "weight", label: "Weight & Clipping" },
+      { id: "layout", label: "Layout & Mobile" },
+      { id: "darkmode", label: "Dark Mode & Assets" },
+      { id: "ai", label: "AI & Copy" },
+      { id: "deliverability", label: "Deliverability" },
+      { id: "links", label: "Links & UTMs" },
+      { id: "accessibility", label: "Accessibility" },
+      { id: "strategy", label: "Timing & Compromises" },
+    ];
+
+    els.tipsFilterRow.innerHTML = filters
+      .map(
+        (f) =>
+          `<button type="button" class="filter-chip ${f.cls || ""} ${state.tipsFilter === f.id ? "is-active" : ""}" data-tips-filter="${f.id}">${escapeHtml(f.label)}</button>`
+      )
+      .join("");
+
+    const q = (state.tipsQuery || "").trim().toLowerCase();
+    let list = lib.filter((tip) => {
+      if (state.tipsFilter === "flagged" && !matched.has(tip.id)) return false;
+      if (state.tipsFilter !== "flagged" && state.tipsFilter !== "all" && tip.catId !== state.tipsFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = (tip.title + " " + tip.body + " " + tip.cat).toLowerCase();
+        return hay.includes(q);
+      }
+      return true;
+    });
+
+    // Put flagged tips first when viewing All or a specific category
+    list.sort((a, b) => {
+      const am = matched.has(a.id) ? 0 : 1;
+      const bm = matched.has(b.id) ? 0 : 1;
+      if (am !== bm) return am - bm;
+      return a.id - b.id;
+    });
+
+    els.tipsResultsMeta.textContent =
+      "Showing " + list.length + " of " + lib.length + " tips" + (q ? ' matching "' + q + '"' : "");
+
+    if (!list.length) {
+      els.tipsModalList.innerHTML =
+        `<div class="tip-lib-row"><p class="tip-lib-body">No matching tips for this filter. Try switching to <strong>All 200 Tips</strong> or clearing your search.</p></div>`;
+      return;
+    }
+
+    els.tipsModalList.innerHTML = list
+      .map((tip) => {
+        const hit = matched.get(tip.id);
+        return (
+          `<div class="tip-lib-row ${hit ? "is-matched" : ""}">` +
+          `<div class="tip-lib-head">` +
+          `<div class="tip-lib-title"><span class="tip-lib-num">#${tip.id}</span>${escapeHtml(tip.title)}</div>` +
+          `<div class="tip-lib-badges">` +
+          (hit ? `<span class="tip-flagged-tag">Flagged: ${escapeHtml(hit.impact)}</span>` : "") +
+          `<span class="tip-cat-tag">${escapeHtml(tip.cat)}</span>` +
+          `</div>` +
+          `</div>` +
+          `<p class="tip-lib-body">${escapeHtml(tip.body)}</p>` +
+          (hit && hit.detail ? `<p class="tip-lib-detail">Found in your email: ${escapeHtml(hit.detail)}</p>` : "") +
+          `</div>`
+        );
+      })
       .join("");
   }
 
@@ -1989,6 +2087,36 @@
         }
       );
     }
+  });
+
+  // 200-Tip Library Modal Wiring
+  document.getElementById("btn-open-tips-library").addEventListener("click", () => {
+    state.tipsFilter = state.lastMatchedTips.size > 0 ? "flagged" : "all";
+    state.tipsQuery = "";
+    els.tipsSearchInput.value = "";
+    els.tipsModal.hidden = false;
+    renderTipsLibraryModal();
+    els.tipsSearchInput.focus();
+  });
+
+  document.getElementById("btn-close-tips-modal").addEventListener("click", () => {
+    els.tipsModal.hidden = true;
+  });
+
+  els.tipsModal.addEventListener("click", (e) => {
+    if (e.target === els.tipsModal) els.tipsModal.hidden = true;
+  });
+
+  els.tipsSearchInput.addEventListener("input", () => {
+    state.tipsQuery = els.tipsSearchInput.value;
+    renderTipsLibraryModal();
+  });
+
+  els.tipsFilterRow.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-tips-filter]");
+    if (!chip) return;
+    state.tipsFilter = chip.getAttribute("data-tips-filter");
+    renderTipsLibraryModal();
   });
 
   // Upload trigger & Drag-and-drop onto workspace

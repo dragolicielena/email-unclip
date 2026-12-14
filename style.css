@@ -1369,6 +1369,176 @@ body {
   padding: 22px;
 }
 
+.modal-wide {
+  max-width: 920px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.btn-library {
+  background: var(--surface);
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.btn-library:hover {
+  background: var(--canary-soft);
+  border-color: var(--canary);
+  color: var(--ink);
+}
+
+.tips-modal-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  margin-bottom: 10px;
+}
+
+.tips-search {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rule-strong);
+  background: var(--canvas);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.tips-search:focus {
+  outline: 2px solid var(--green);
+  border-color: var(--green);
+  background: #FFFFFF;
+}
+
+.tips-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-chip {
+  border: 1px solid var(--rule-strong);
+  background: #FFFFFF;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.filter-chip:hover {
+  border-color: var(--green);
+  color: var(--green-hover);
+}
+
+.filter-chip.is-active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #FFFFFF;
+}
+
+.filter-chip.is-flagged-chip.is-active {
+  background: var(--canary);
+  border-color: var(--canary);
+  color: var(--ink);
+}
+
+.tips-results-meta {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.tips-modal-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.tip-lib-row {
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #FFFFFF;
+}
+
+.tip-lib-row.is-matched {
+  border-color: var(--canary);
+  background: var(--canary-soft);
+}
+
+.tip-lib-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+.tip-lib-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.tip-lib-num {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: 6px;
+}
+
+.tip-lib-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tip-cat-tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.tip-flagged-tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--canary);
+  color: var(--ink);
+}
+
+.tip-lib-body {
+  margin: 0;
+  font-size: 13px;
+  color: var(--body);
+  line-height: 1.45;
+}
+
+.tip-lib-detail {
+  margin: 6px 0 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 .modal-head {
   display: flex;
   align-items: center;

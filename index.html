@@ -123,6 +123,7 @@
             <button type="button" class="btn btn-primary btn-sm" id="btn-preset-safe" title="Zero visual change. Safe for Gmail, Apple Mail, and Outlook.">1. Safe Cleanup</button>
             <button type="button" class="btn btn-outline btn-sm" id="btn-preset-gaps" title="Safe cleanup plus removes empty blank spacer blocks. 0 words lost.">2. + Remove Blank Gaps</button>
             <button type="button" class="btn btn-outline btn-sm" id="btn-preset-b2c" title="Best for B2C (Gmail/iPhone): also removes heavy legacy Desktop Outlook fallback code.">3. + Skip Old Outlook</button>
+            <button type="button" class="btn btn-outline btn-sm btn-library" id="btn-open-tips-library">200 Tips (<span id="tips-flagged-count">0</span> flagged)</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-summary">Copy Notes</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-toggles">Reset</button>
           </div>
@@ -319,9 +320,31 @@
     </div>
   </div>
 
+  <!-- 200-Tip Searchable Knowledge Library Modal -->
+  <div class="modal-backdrop" id="tips-modal" hidden>
+    <div class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="tips-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="tips-modal-title">200 Email Improvement Tips</h2>
+          <p class="modal-sub" style="margin:2px 0 0 0;">Live checks matched against your uploaded HTML, plus all 200 best-practice rules across 8 categories.</p>
+        </div>
+        <button type="button" class="close-btn" id="btn-close-tips-modal" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="tips-modal-controls">
+        <input type="search" id="tips-search-input" class="tips-search" placeholder="Search 200 tips (e.g. Outlook, dark mode, UTM, alt text, Gmail, font, mobile)...">
+        <div class="tips-filter-row" id="tips-filter-row"></div>
+      </div>
+
+      <div class="tips-results-meta" id="tips-results-meta">Showing 0 tips</div>
+      <div class="tips-modal-list" id="tips-modal-list"></div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="sample-email.js"></script>
+  <script src="tips-kb.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
