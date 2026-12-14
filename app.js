@@ -1011,6 +1011,13 @@
       els.previewClipBanner.hidden = true;
     }
 
+    // Word integrity check
+    const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
+    els.contentPill.textContent =
+      wordsRemoved === 0
+        ? "0 words of copy removed"
+        : wordsRemoved + " words hidden (" + cleanResult.stats.removedSectionCount + " section)";
+
     // Plain-English Smart Recommendation Banner
     els.smartTip.hidden = false;
     if (curr > GMAIL_CLIP_BYTES) {
@@ -1037,13 +1044,6 @@
       els.smartTip.innerHTML =
         `<strong>Ready to send:</strong> Your email is <strong>${fmtKb(Math.abs(diffBytes))} under Gmail's 102 KB limit</strong> with <strong>${wordsRemoved === 0 ? "all copy intact" : wordsRemoved + " words trimmed"}</strong>. Click <strong>Copy Clean HTML</strong> when ready.`;
     }
-
-    // Word integrity badge
-    const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
-    els.contentPill.textContent =
-      wordsRemoved === 0
-        ? "0 words of copy removed"
-        : wordsRemoved + " words hidden (" + cleanResult.stats.removedSectionCount + " section)";
 
     // Unsubscribe clip-line placement check
     const unsubMatch = cleanResult.html.toLowerCase().indexOf("unsubscribe");
