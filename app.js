@@ -145,6 +145,10 @@
       .replace(/"/g, "&quot;");
   }
 
+  function formatTipText(str) {
+    return escapeHtml(str).replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+  }
+
   /* ---------- Core DOM Parsing & Heuristics ---------- */
 
   function parseHtmlDoc(html) {
@@ -1665,10 +1669,10 @@
           `<div class="advisor-tip-box ${c.isCompromise ? "is-compromise" : ""}">` +
           `<div>` +
           `<div class="advisor-tip-top">` +
-          `<span class="advisor-tip-title">${escapeHtml(c.title)}</span>` +
+          `<span class="advisor-tip-title">${formatTipText(c.title)}</span>` +
           `<span class="advisor-tip-badge">${escapeHtml(c.badge)}</span>` +
           `</div>` +
-          `<p class="advisor-tip-body">${escapeHtml(c.body)}</p>` +
+          `<p class="advisor-tip-body">${formatTipText(c.body)}</p>` +
           `</div>` +
           (c.actionAttr
             ? `<button type="button" class="advisor-tip-btn" ${c.actionAttr}>${escapeHtml(c.actionLabel)}</button>`
@@ -1743,14 +1747,14 @@
         return (
           `<div class="tip-lib-row ${hit ? "is-matched" : ""}">` +
           `<div class="tip-lib-head">` +
-          `<div class="tip-lib-title"><span class="tip-lib-num">#${tip.id}</span>${escapeHtml(tip.title)}</div>` +
+          `<div class="tip-lib-title"><span class="tip-lib-num">#${tip.id}</span>${formatTipText(tip.title)}</div>` +
           `<div class="tip-lib-badges">` +
           (hit ? `<span class="tip-flagged-tag">Flagged: ${escapeHtml(hit.impact)}</span>` : "") +
           `<span class="tip-cat-tag">${escapeHtml(tip.cat)}</span>` +
           `</div>` +
           `</div>` +
-          `<p class="tip-lib-body">${escapeHtml(tip.body)}</p>` +
-          (hit && hit.detail ? `<p class="tip-lib-detail">Found in your email: ${escapeHtml(hit.detail)}</p>` : "") +
+          `<p class="tip-lib-body">${formatTipText(tip.body)}</p>` +
+          (hit && hit.detail ? `<p class="tip-lib-detail">Found in your email: ${formatTipText(hit.detail)}</p>` : "") +
           `</div>`
         );
       })
