@@ -177,10 +177,10 @@
             <div class="clean-list" id="sections-list"></div>
           </div>
 
-          <!-- Card Bottom Bar: View X other tips -> + subtle utility actions -->
+          <!-- Card Bottom Bar: Learn from X tips -> + subtle utility actions -->
           <div class="details-footer">
             <button type="button" class="view-tips-link" id="btn-open-tips-library">
-              View <span id="tips-flagged-count">0</span> other tips &rarr;
+              Learn from <span id="tips-flagged-count">0</span> tips &rarr;
             </button>
             <div class="details-util-links">
               <button type="button" class="quiet-link" id="btn-open-paste">Paste</button>
@@ -327,24 +327,76 @@
     </div>
   </div>
 
-  <!-- 200-Tip Searchable Knowledge Library Modal -->
+  <!-- Guided Email Learning Studio Modal (200 Tips as Interactive Tracks + Step-by-Step Cards) -->
   <div class="modal-backdrop" id="tips-modal" hidden>
-    <div class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="tips-modal-title">
-      <div class="modal-head">
+    <div class="modal-card modal-learn" role="dialog" aria-modal="true" aria-labelledby="tips-modal-title">
+      <div class="learn-head">
         <div>
-          <h2 id="tips-modal-title">200 Email Improvement Tips</h2>
-          <p class="modal-sub" style="margin:2px 0 0 0;">Live issues matched in your HTML, plus all 200 best-practice rules across 8 categories.</p>
+          <h2 id="tips-modal-title">Email Learning Studio</h2>
+          <p class="modal-sub" id="learn-mastery-sub" style="margin:2px 0 0 0;">0 of 200 email rules learned</p>
         </div>
-        <button type="button" class="close-btn" id="btn-close-tips-modal" aria-label="Close">&times;</button>
+        <div class="learn-head-right">
+          <div class="mastery-bar-wrap" aria-label="Overall learning progress">
+            <div class="mastery-bar-track">
+              <div class="mastery-bar-fill" id="learn-mastery-bar" style="width:0%"></div>
+            </div>
+            <span class="mastery-pct" id="learn-mastery-pct">0%</span>
+          </div>
+          <button type="button" class="close-btn" id="btn-close-tips-modal" aria-label="Close">&times;</button>
+        </div>
       </div>
 
-      <div class="tips-modal-controls">
-        <input type="search" id="tips-search-input" class="tips-search" placeholder="Search 200 tips (e.g. Outlook, dark mode, UTM, alt text, Gmail, font, mobile)...">
-        <div class="tips-filter-row" id="tips-filter-row"></div>
+      <!-- VIEW 1: Learning Tracks Home + Search -->
+      <div class="learn-home" id="learn-home">
+        <div class="learn-search-row">
+          <input type="search" id="tips-search-input" class="tips-search" placeholder="Search any rule (e.g. Outlook, dark mode, UTM, alt text, Gmail)...">
+          <button type="button" class="quiet-link" id="btn-reset-learning" hidden>Reset progress</button>
+        </div>
+
+        <div id="learn-overview-body" class="learn-scroll">
+          <!-- Warm Cream Featured Walkthrough for Current Email -->
+          <section class="learn-featured" id="learn-featured-card">
+            <div class="learn-featured-left">
+              <span class="learn-eyebrow">LIVE FROM YOUR EMAIL</span>
+              <h3 class="learn-featured-title" id="learn-featured-title">Walk through issues spotted in this email</h3>
+              <p class="learn-featured-desc" id="learn-featured-desc">Learn why each rule matters and fix your current HTML one calm card at a time.</p>
+            </div>
+            <div class="learn-featured-right">
+              <button type="button" class="learn-start-btn" id="btn-start-flagged-track">Start Guided Walkthrough &rarr;</button>
+              <span class="learn-featured-meta" id="learn-featured-meta">0 of 0 learned</span>
+            </div>
+          </section>
+
+          <div class="learn-section-label">Or pick a topic track (25 bite-sized lessons each)</div>
+          <div class="tracks-grid" id="learn-tracks-grid"></div>
+        </div>
+
+        <!-- Clean Search Results (shown only while searching) -->
+        <div id="learn-search-results" class="learn-scroll" hidden>
+          <div class="tips-results-meta" id="tips-results-meta">Showing 0 rules</div>
+          <div class="learn-search-list" id="tips-modal-list"></div>
+        </div>
       </div>
 
-      <div class="tips-results-meta" id="tips-results-meta">Showing 0 tips</div>
-      <div class="tips-modal-list" id="tips-modal-list"></div>
+      <!-- VIEW 2: Focused Step-by-Step Lesson Card -->
+      <div class="learn-deck" id="learn-deck" hidden>
+        <div class="deck-nav-top">
+          <button type="button" class="back-btn" id="btn-deck-back">&larr; All learning tracks</button>
+          <span class="deck-track-name" id="deck-track-name">Weight &amp; Clipping</span>
+          <span class="deck-step-counter" id="deck-step-counter">Lesson 1 of 15</span>
+        </div>
+        <div class="deck-progress-track">
+          <div class="deck-progress-fill" id="deck-progress-fill" style="width:0%"></div>
+        </div>
+
+        <div class="deck-stage" id="deck-stage"></div>
+
+        <div class="deck-footer" id="deck-footer">
+          <button type="button" class="btn-modal-outline" id="btn-deck-prev">&larr; Previous</button>
+          <button type="button" class="quiet-link" id="btn-deck-skip">Skip for now</button>
+          <button type="button" class="learn-primary-btn" id="btn-deck-learned">&#10003; Got it, next lesson &rarr;</button>
+        </div>
+      </div>
     </div>
   </div>
 

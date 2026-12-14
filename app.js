@@ -41,9 +41,31 @@
     lastSlimHtml: "",
     lastResult: null,
     lastMatchedTips: new Map(),
-    tipsFilter: "flagged",
     tipsQuery: "",
+    learnView: "home", // "home" | "deck"
+    learnTrackId: "flagged",
+    learnDeckIds: [],
+    learnIndex: 0,
+    learnedTips: loadLearnedTips(),
   };
+
+  function loadLearnedTips() {
+    try {
+      const raw = localStorage.getItem("email_unclip_learned_v1");
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function saveLearnedTips() {
+    try {
+      localStorage.setItem("email_unclip_learned_v1", JSON.stringify([...state.learnedTips]));
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
 
   const els = {
     statCurrent: document.getElementById("stat-current"),
@@ -60,9 +82,31 @@
     tipsFlaggedCount: document.getElementById("tips-flagged-count"),
     tipsModal: document.getElementById("tips-modal"),
     tipsSearchInput: document.getElementById("tips-search-input"),
-    tipsFilterRow: document.getElementById("tips-filter-row"),
     tipsResultsMeta: document.getElementById("tips-results-meta"),
     tipsModalList: document.getElementById("tips-modal-list"),
+    learnMasterySub: document.getElementById("learn-mastery-sub"),
+    learnMasteryBar: document.getElementById("learn-mastery-bar"),
+    learnMasteryPct: document.getElementById("learn-mastery-pct"),
+    learnHome: document.getElementById("learn-home"),
+    learnOverviewBody: document.getElementById("learn-overview-body"),
+    learnSearchResults: document.getElementById("learn-search-results"),
+    learnFeaturedCard: document.getElementById("learn-featured-card"),
+    learnFeaturedTitle: document.getElementById("learn-featured-title"),
+    learnFeaturedDesc: document.getElementById("learn-featured-desc"),
+    learnFeaturedMeta: document.getElementById("learn-featured-meta"),
+    btnStartFlaggedTrack: document.getElementById("btn-start-flagged-track"),
+    learnTracksGrid: document.getElementById("learn-tracks-grid"),
+    btnResetLearning: document.getElementById("btn-reset-learning"),
+    learnDeck: document.getElementById("learn-deck"),
+    btnDeckBack: document.getElementById("btn-deck-back"),
+    deckTrackName: document.getElementById("deck-track-name"),
+    deckStepCounter: document.getElementById("deck-step-counter"),
+    deckProgressFill: document.getElementById("deck-progress-fill"),
+    deckStage: document.getElementById("deck-stage"),
+    deckFooter: document.getElementById("deck-footer"),
+    btnDeckPrev: document.getElementById("btn-deck-prev"),
+    btnDeckSkip: document.getElementById("btn-deck-skip"),
+    btnDeckLearned: document.getElementById("btn-deck-learned"),
     panelHome: document.getElementById("panel-home"),
     drillHeader: document.getElementById("drill-header"),
     drillTitle: document.getElementById("drill-title"),
@@ -2429,78 +2473,300 @@
     }
   }
 
-  function renderTipsLibraryModal() {
+  const LEARNING_TRACKS = [
+    { id: "weight", title: "Weight & Clipping", desc: "Keep raw HTML lean so Gmail never clips your footer or unsubscribe link." },
+    { id: "layout", title: "Layout & Mobile", desc: "Build clean single- and multi-column emails that survive Outlook and phones." },
+    { id: "darkmode", title: "Dark Mode & Assets", desc: "Prevent harsh color inversions, blurry logos, and broken image dimensions." },
+    { id: "ai", title: "AI & Copy", desc: "Shape your first 20 words so Apple Intelligence and Gmail AI summarize accurately." },
+    { id: "deliverability", title: "Deliverability", desc: "Avoid spam triggers, broken authentication habits, and compliance traps." },
+    { id: "links", title: "Links & UTMs", desc: "Keep GA4 attribution clean, readable, and free of placeholder or messy URLs." },
+    { id: "accessibility", title: "Accessibility", desc: "Make emails effortless to read for screen readers, high contrast, and EAA rules." },
+    { id: "strategy", title: "Timing & Compromises", desc: "Smart tradeoffs when an email is still heavy and every word matters." },
+  ];
+
+  function splitLessonBody(bodyText) {
+    const clean = (bodyText || "").trim();
+    // Split on sentence end followed by whitespace (avoiding decimals like 1.5 or e.g.)
+    const parts = clean.split(/(?<!\be\.g|\bi\.e|\bvs|\b[0-9])([.!?])\s+(?=[A-Z`"'])/);
+    if (parts.length < 3) {
+      return { why: clean, how: "" };
+    }
+    const first = (parts[0] + parts[1]).trim();
+    const rest = clean.slice(first.length).trim();
+    return { why: first, how: rest };
+  }
+
+  function startLearningTrack(trackId, focusTipId) {
     const lib = window.EMAIL_TIPS_LIBRARY || [];
     const matched = state.lastMatchedTips || new Map();
 
-    const filters = [
-      { id: "flagged", label: "Flagged in your email (" + matched.size + ")", cls: "is-flagged-chip" },
-      { id: "all", label: "All 200 Tips" },
-      { id: "weight", label: "Weight & Clipping" },
-      { id: "layout", label: "Layout & Mobile" },
-      { id: "darkmode", label: "Dark Mode & Assets" },
-      { id: "ai", label: "AI & Copy" },
-      { id: "deliverability", label: "Deliverability" },
-      { id: "links", label: "Links & UTMs" },
-      { id: "accessibility", label: "Accessibility" },
-      { id: "strategy", label: "Timing & Compromises" },
-    ];
+    let tips = [];
+    if (trackId === "flagged") {
+      tips = lib.filter((t) => matched.has(t.id));
+      tips.sort((a, b) => {
+        const pa = (matched.get(a.id) && matched.get(a.id).priority) || 2;
+        const pb = (matched.get(b.id) && matched.get(b.id).priority) || 2;
+        return pa - pb || a.id - b.id;
+      });
+    } else {
+      tips = lib.filter((t) => t.catId === trackId);
+      // Put flagged tips in this track first so the user learns what matters in their current email first
+      tips.sort((a, b) => {
+        const am = matched.has(a.id) ? 0 : 1;
+        const bm = matched.has(b.id) ? 0 : 1;
+        return am - bm || a.id - b.id;
+      });
+    }
 
-    els.tipsFilterRow.innerHTML = filters
-      .map(
-        (f) =>
-          `<button type="button" class="filter-chip ${f.cls || ""} ${state.tipsFilter === f.id ? "is-active" : ""}" data-tips-filter="${f.id}">${escapeHtml(f.label)}</button>`
-      )
-      .join("");
-
-    const q = (state.tipsQuery || "").trim().toLowerCase();
-    let list = lib.filter((tip) => {
-      if (state.tipsFilter === "flagged" && !matched.has(tip.id)) return false;
-      if (state.tipsFilter !== "flagged" && state.tipsFilter !== "all" && tip.catId !== state.tipsFilter) {
-        return false;
-      }
-      if (q) {
-        const hay = (tip.title + " " + tip.body + " " + tip.cat).toLowerCase();
-        return hay.includes(q);
-      }
-      return true;
-    });
-
-    // Put flagged tips first when viewing All or a specific category
-    list.sort((a, b) => {
-      const am = matched.has(a.id) ? 0 : 1;
-      const bm = matched.has(b.id) ? 0 : 1;
-      if (am !== bm) return am - bm;
-      return a.id - b.id;
-    });
-
-    els.tipsResultsMeta.textContent =
-      "Showing " + list.length + " of " + lib.length + " tips" + (q ? ' matching "' + q + '"' : "");
-
-    if (!list.length) {
-      els.tipsModalList.innerHTML =
-        `<div class="tip-lib-row"><p class="tip-lib-body">No matching tips for this filter. Try switching to <strong>All 200 Tips</strong> or clearing your search.</p></div>`;
+    if (!tips.length) {
+      showToast("No lessons in this track yet");
       return;
     }
 
-    els.tipsModalList.innerHTML = list
-      .map((tip) => {
-        const hit = matched.get(tip.id);
+    state.learnTrackId = trackId;
+    state.learnDeckIds = tips.map((t) => t.id);
+
+    if (focusTipId) {
+      const idx = state.learnDeckIds.indexOf(focusTipId);
+      state.learnIndex = idx >= 0 ? idx : 0;
+    } else {
+      const firstUnlearned = state.learnDeckIds.findIndex((id) => !state.learnedTips.has(id));
+      state.learnIndex = firstUnlearned >= 0 ? firstUnlearned : 0;
+    }
+
+    state.learnView = "deck";
+    renderTipsLibraryModal();
+  }
+
+  function renderTipsLibraryModal() {
+    const lib = window.EMAIL_TIPS_LIBRARY || [];
+    const matched = state.lastMatchedTips || new Map();
+    const total = lib.length || 200;
+    const learnedCount = state.learnedTips.size;
+    const masteryPct = Math.round((learnedCount / total) * 100);
+
+    // Top overall mastery header
+    els.learnMasterySub.textContent = learnedCount + " of " + total + " email rules learned";
+    els.learnMasteryBar.style.width = masteryPct + "%";
+    els.learnMasteryPct.textContent = masteryPct + "%";
+    els.btnResetLearning.hidden = learnedCount === 0;
+
+    const isDeck = state.learnView === "deck";
+    els.learnHome.hidden = isDeck;
+    els.learnDeck.hidden = !isDeck;
+
+    if (!isDeck) {
+      const q = (state.tipsQuery || "").trim().toLowerCase();
+      if (q) {
+        els.learnOverviewBody.hidden = true;
+        els.learnSearchResults.hidden = false;
+
+        const hits = lib
+          .filter((tip) => (tip.title + " " + tip.body + " " + tip.cat).toLowerCase().includes(q))
+          .sort((a, b) => {
+            const am = matched.has(a.id) ? 0 : 1;
+            const bm = matched.has(b.id) ? 0 : 1;
+            return am - bm || a.id - b.id;
+          });
+
+        els.tipsResultsMeta.textContent =
+          "Found " + hits.length + " matching rule(s) for \"" + state.tipsQuery.trim() + "\"";
+
+        if (!hits.length) {
+          els.tipsModalList.innerHTML =
+            `<div class="lesson-block"><p class="lesson-block-text">No rules match "${escapeHtml(state.tipsQuery.trim())}". Try keywords like Outlook, Gmail, alt text, UTM, or dark mode.</p></div>`;
+          return;
+        }
+
+        els.tipsModalList.innerHTML = hits
+          .map((tip) => {
+            const hit = matched.get(tip.id);
+            const isLearned = state.learnedTips.has(tip.id);
+            return (
+              `<button type="button" class="search-lesson-btn ${hit ? "is-matched" : ""}" data-open-lesson-id="${tip.id}" data-open-lesson-cat="${tip.catId}">` +
+              `<div>` +
+              `<span class="search-lesson-title">${formatTipText(tip.title)}</span>` +
+              `<span class="search-lesson-meta">${escapeHtml(tip.cat)} · #${tip.id}` +
+              (hit ? ` · Spotted in your email (${escapeHtml(hit.impact)})` : "") +
+              (isLearned ? ` · Learned` : "") +
+              `</span>` +
+              `</div>` +
+              `<span class="search-lesson-go">${isLearned ? "Review &rarr;" : "Learn &rarr;"}</span>` +
+              `</button>`
+            );
+          })
+          .join("");
+        return;
+      }
+
+      // Overview Home (Featured Walkthrough + 8 Topic Tracks)
+      els.learnOverviewBody.hidden = false;
+      els.learnSearchResults.hidden = true;
+
+      const flaggedIds = [...matched.keys()];
+      const flaggedLearned = flaggedIds.filter((id) => state.learnedTips.has(id)).length;
+      if (flaggedIds.length > 0) {
+        els.learnFeaturedCard.classList.remove("is-all-clear");
+        els.learnFeaturedTitle.textContent =
+          "Walk through " + flaggedIds.length + " issue" + (flaggedIds.length === 1 ? "" : "s") + " spotted in this email";
+        els.learnFeaturedDesc.textContent =
+          "Learn why each one matters and fix them step by step, one focused card at a time.";
+        els.btnStartFlaggedTrack.hidden = false;
+        els.btnStartFlaggedTrack.innerHTML =
+          flaggedLearned > 0 && flaggedLearned < flaggedIds.length
+            ? "Continue Walkthrough (" + flaggedLearned + "/" + flaggedIds.length + ") &rarr;"
+            : "Start Guided Walkthrough (" + flaggedIds.length + ") &rarr;";
+        els.learnFeaturedMeta.textContent = flaggedLearned + " of " + flaggedIds.length + " learned";
+      } else {
+        els.learnFeaturedCard.classList.add("is-all-clear");
+        els.learnFeaturedTitle.textContent = "Your current email passes all automated checks!";
+        els.learnFeaturedDesc.textContent =
+          "Pick any topic track below to sharpen your email craft at your own pace.";
+        els.btnStartFlaggedTrack.hidden = true;
+        els.learnFeaturedMeta.textContent = "0 live issues found";
+      }
+
+      els.learnTracksGrid.innerHTML = LEARNING_TRACKS.map((tr) => {
+        const trackTips = lib.filter((t) => t.catId === tr.id);
+        const trackLearned = trackTips.filter((t) => state.learnedTips.has(t.id)).length;
+        const trackFlagged = trackTips.filter((t) => matched.has(t.id)).length;
+        const pct = trackTips.length ? Math.round((trackLearned / trackTips.length) * 100) : 0;
+        const pillHtml =
+          trackLearned === trackTips.length && trackTips.length > 0
+            ? `<span class="track-done-pill">&#10003; Complete</span>`
+            : trackFlagged > 0
+            ? `<span class="track-flagged-pill">${trackFlagged} in this email</span>`
+            : "";
         return (
-          `<div class="tip-lib-row ${hit ? "is-matched" : ""}">` +
-          `<div class="tip-lib-head">` +
-          `<div class="tip-lib-title"><span class="tip-lib-num">#${tip.id}</span>${formatTipText(tip.title)}</div>` +
-          `<div class="tip-lib-badges">` +
-          (hit ? `<span class="tip-flagged-tag">Flagged: ${escapeHtml(hit.impact)}</span>` : "") +
-          `<span class="tip-cat-tag">${escapeHtml(tip.cat)}</span>` +
+          `<button type="button" class="track-card" data-start-track="${tr.id}">` +
+          `<div>` +
+          `<div class="track-card-top">` +
+          `<span class="track-card-title">${escapeHtml(tr.title)}</span>` +
+          pillHtml +
           `</div>` +
+          `<p class="track-card-desc">${escapeHtml(tr.desc)}</p>` +
           `</div>` +
-          `<p class="tip-lib-body">${formatTipText(tip.body)}</p>` +
-          (hit && hit.detail ? `<p class="tip-lib-detail">Found in your email: ${formatTipText(hit.detail)}</p>` : "") +
-          `</div>`
+          `<div class="track-card-foot">` +
+          `<div class="track-mini-bar"><div class="track-mini-fill" style="width:${pct}%"></div></div>` +
+          `<span class="track-card-count">${trackLearned}/${trackTips.length} learned</span>` +
+          `</div>` +
+          `</button>`
         );
-      })
-      .join("");
+      }).join("");
+      return;
+    }
+
+    // VIEW 2: Focused Step-by-Step Lesson Card
+    const deckIds = state.learnDeckIds;
+    const totalInDeck = deckIds.length;
+    const trackMeta = LEARNING_TRACKS.find((t) => t.id === state.learnTrackId);
+    els.deckTrackName.textContent =
+      state.learnTrackId === "flagged"
+        ? "Walkthrough: Your Current Email"
+        : trackMeta
+        ? trackMeta.title
+        : "Email Lesson";
+
+    // Track Complete Celebration State
+    if (state.learnIndex >= totalInDeck) {
+      const doneInTrack = deckIds.filter((id) => state.learnedTips.has(id)).length;
+      els.deckStepCounter.textContent = "Complete";
+      els.deckProgressFill.style.width = "100%";
+      els.deckFooter.hidden = true;
+      els.deckStage.innerHTML =
+        `<div class="deck-complete-card">` +
+        `<span class="deck-complete-icon">&#10003;</span>` +
+        `<h3>Nice work! Track finished.</h3>` +
+        `<p>You learned <strong>${doneInTrack} of ${totalInDeck}</strong> rules in ${escapeHtml(els.deckTrackName.textContent)}, bringing your total mastery to <strong>${learnedCount} of ${total}</strong> email craft rules.</p>` +
+        `<div class="deck-complete-actions">` +
+        `<button type="button" class="btn-modal-outline" id="btn-deck-restart">Review Track Again</button>` +
+        `<button type="button" class="learn-primary-btn" id="btn-deck-done-home">Back to All Tracks</button>` +
+        `</div>` +
+        `</div>`;
+      return;
+    }
+
+    els.deckFooter.hidden = false;
+    const tipId = deckIds[state.learnIndex];
+    const tip = lib.find((t) => t.id === tipId);
+    if (!tip) return;
+
+    const hit = matched.get(tip.id);
+    const isLearned = state.learnedTips.has(tip.id);
+    const stepNum = state.learnIndex + 1;
+    els.deckStepCounter.textContent = "Lesson " + stepNum + " of " + totalInDeck;
+    els.deckProgressFill.style.width = Math.round((stepNum / Math.max(1, totalInDeck)) * 100) + "%";
+
+    const split = splitLessonBody(tip.body);
+
+    const statusBadge = hit
+      ? `<span class="lesson-status-pill is-flagged">Spotted in your email · ${escapeHtml(hit.impact)}</span>`
+      : `<span class="lesson-status-pill is-clean">&#10003; Clean in your current email</span>`;
+
+    const blocks = [];
+    if (split.how) {
+      blocks.push(
+        `<div class="lesson-block">` +
+          `<span class="lesson-block-label">Why it matters</span>` +
+          `<p class="lesson-block-text">${formatTipText(split.why)}</p>` +
+          `</div>`
+      );
+      blocks.push(
+        `<div class="lesson-block">` +
+          `<span class="lesson-block-label">How to apply it</span>` +
+          `<p class="lesson-block-text">${formatTipText(split.how)}</p>` +
+          `</div>`
+      );
+    } else {
+      blocks.push(
+        `<div class="lesson-block">` +
+          `<span class="lesson-block-label">The rule</span>` +
+          `<p class="lesson-block-text">${formatTipText(split.why)}</p>` +
+          `</div>`
+      );
+    }
+
+    if (hit && hit.detail) {
+      let actionHtml = "";
+      if (hit.actionAttr && hit.actionLabel) {
+        actionHtml =
+          `<div class="lesson-live-action">` +
+          `<button type="button" class="lesson-fix-btn" ${hit.actionAttr}>${escapeHtml(hit.actionLabel)}</button>` +
+          `</div>`;
+      }
+      blocks.push(
+        `<div class="lesson-block is-live">` +
+          `<span class="lesson-block-label">In your email right now</span>` +
+          `<p class="lesson-block-text">${formatTipText(hit.detail)}</p>` +
+          actionHtml +
+          `</div>`
+      );
+    }
+
+    els.deckStage.innerHTML =
+      `<article class="lesson-card">` +
+      `<div class="lesson-badges">` +
+      `<div class="lesson-badges-left">` +
+      `<span class="lesson-cat-pill">${escapeHtml(tip.cat)}</span>` +
+      `<span class="lesson-num">Rule #${tip.id}</span>` +
+      (isLearned ? `<span class="lesson-learned-note">&#10003; Learned</span>` : "") +
+      `</div>` +
+      statusBadge +
+      `</div>` +
+      `<h3 class="lesson-title">${formatTipText(tip.title)}</h3>` +
+      `<div class="lesson-blocks">${blocks.join("")}</div>` +
+      `</article>`;
+
+    els.btnDeckPrev.disabled = state.learnIndex === 0;
+    els.btnDeckPrev.style.opacity = state.learnIndex === 0 ? "0.45" : "1";
+    els.btnDeckSkip.textContent = stepNum === totalInDeck ? "Finish without marking" : "Skip for now";
+    els.btnDeckLearned.innerHTML = isLearned
+      ? stepNum === totalInDeck
+        ? "Finish Track &rarr;"
+        : "Next Lesson &rarr;"
+      : stepNum === totalInDeck
+      ? "&#10003; Mark Learned &amp; Finish"
+      : "&#10003; Got it, next lesson &rarr;";
   }
 
   function renderAll() {
@@ -2825,14 +3091,13 @@
     openCategory(null);
   });
 
-  // 200-Tip Library Modal Wiring
+  // Guided Email Learning Studio Modal Wiring
   document.getElementById("btn-open-tips-library").addEventListener("click", () => {
-    state.tipsFilter = state.lastMatchedTips.size > 0 ? "flagged" : "all";
+    state.learnView = "home";
     state.tipsQuery = "";
     els.tipsSearchInput.value = "";
     els.tipsModal.hidden = false;
     renderTipsLibraryModal();
-    els.tipsSearchInput.focus();
   });
 
   document.getElementById("btn-close-tips-modal").addEventListener("click", () => {
@@ -2848,11 +3113,106 @@
     renderTipsLibraryModal();
   });
 
-  els.tipsFilterRow.addEventListener("click", (e) => {
-    const chip = e.target.closest("[data-tips-filter]");
-    if (!chip) return;
-    state.tipsFilter = chip.getAttribute("data-tips-filter");
+  els.btnStartFlaggedTrack.addEventListener("click", () => {
+    startLearningTrack("flagged");
+  });
+
+  els.learnTracksGrid.addEventListener("click", (e) => {
+    const card = e.target.closest("[data-start-track]");
+    if (!card) return;
+    startLearningTrack(card.getAttribute("data-start-track"));
+  });
+
+  els.tipsModalList.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-open-lesson-id]");
+    if (!btn) return;
+    const tipId = parseInt(btn.getAttribute("data-open-lesson-id"), 10);
+    const catId = btn.getAttribute("data-open-lesson-cat");
+    startLearningTrack(catId, tipId);
+  });
+
+  els.btnResetLearning.addEventListener("click", () => {
+    state.learnedTips = new Set();
+    saveLearnedTips();
     renderTipsLibraryModal();
+    showToast("Learning progress reset");
+  });
+
+  els.btnDeckBack.addEventListener("click", () => {
+    state.learnView = "home";
+    renderTipsLibraryModal();
+  });
+
+  els.btnDeckPrev.addEventListener("click", () => {
+    if (state.learnIndex > 0) {
+      state.learnIndex--;
+      renderTipsLibraryModal();
+    }
+  });
+
+  els.btnDeckSkip.addEventListener("click", () => {
+    if (state.learnIndex < state.learnDeckIds.length) {
+      state.learnIndex++;
+      renderTipsLibraryModal();
+    }
+  });
+
+  els.btnDeckLearned.addEventListener("click", () => {
+    const tipId = state.learnDeckIds[state.learnIndex];
+    if (tipId !== undefined && !state.learnedTips.has(tipId)) {
+      state.learnedTips.add(tipId);
+      saveLearnedTips();
+    }
+    if (state.learnIndex < state.learnDeckIds.length) {
+      state.learnIndex++;
+      renderTipsLibraryModal();
+    }
+  });
+
+  // Live 1-click fix buttons & track-complete actions inside the lesson card
+  els.deckStage.addEventListener("click", (e) => {
+    const toggleBtn = e.target.closest("[data-comp-toggle]");
+    if (toggleBtn) {
+      const key = toggleBtn.getAttribute("data-comp-toggle");
+      state.toggles[key] = true;
+      renderAll();
+      showToast("Fix applied! Email size is now " + fmtKb(byteSize(state.lastSlimHtml)));
+      return;
+    }
+    const secBtn = e.target.closest("[data-comp-section]");
+    if (secBtn) {
+      const secId = secBtn.getAttribute("data-comp-section");
+      state.excludedSections.add(secId);
+      renderAll();
+      showToast("Section hidden! Email size is now " + fmtKb(byteSize(state.lastSlimHtml)));
+      return;
+    }
+    if (e.target.closest("#btn-deck-restart")) {
+      state.learnIndex = 0;
+      renderTipsLibraryModal();
+      return;
+    }
+    if (e.target.closest("#btn-deck-done-home")) {
+      state.learnView = "home";
+      renderTipsLibraryModal();
+    }
+  });
+
+  // Keyboard navigation inside the Learning Studio
+  document.addEventListener("keydown", (e) => {
+    if (els.tipsModal.hidden) return;
+    if (e.key === "Escape") {
+      els.tipsModal.hidden = true;
+      return;
+    }
+    if (state.learnView !== "deck" || document.activeElement === els.tipsSearchInput) return;
+    if (e.key === "ArrowLeft" && state.learnIndex > 0) {
+      state.learnIndex--;
+      renderTipsLibraryModal();
+    } else if (e.key === "ArrowRight" && state.learnIndex < state.learnDeckIds.length) {
+      state.learnIndex++;
+      renderTipsLibraryModal();
+    }
   });
 
   // Upload trigger & Drag-and-drop onto workspace
