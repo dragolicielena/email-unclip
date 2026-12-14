@@ -748,6 +748,12 @@
 
     // 7. Strip HTML comments (keep MSO conditionals unless explicitly toggled)
     if (o.stripMsoComments) {
+      // Unwrap <!--[if !mso]><!--> ... <!--<![endif]--> so non-Outlook HTML (Gmail/iPhone buttons & copy) is NEVER deleted
+      html = html.replace(
+        /<!--\[if\s+!mso[^\]]*\]>(?:<!-->)?([\s\S]*?)(?:<!--)?<!\[endif\]-->/gi,
+        "$1"
+      );
+      // Remove Outlook-only MSO conditional blocks
       html = html.replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, "");
     }
     if (o.stripComments) {
@@ -1299,17 +1305,37 @@
       });
     }
 
-    // --- Outlook (Windows Desktop Word Engine) checks ---
-    const origMsoBlocks = (origHtml.match(/<!--\[if[\s\S]*?<!\[endif\]-->/gi) || []).length;
-    const cleanMsoBlocks = (cleanHtml.match(/<!--\[if[\s\S]*?<!\[endif\]-->/gi) || []).length;
+    // --- Outlook (Windows Desktop Word Engine) deep checks ---
+    const positiveMsoRe = /<!--\[if\s+(?!.*!mso)[^\]]*\bmso\b[^\]]*\]>[\s\S]*?<!\[endif\]-->/gi;
+    const origMsoBlocks = (origHtml.match(positiveMsoRe) || []).length;
+    const cleanMsoBlocks = (cleanHtml.match(positiveMsoRe) || []).length;
     const origVmlCount = (origHtml.match(/<v:[a-z]+/gi) || []).length;
     const cleanVmlCount = (cleanHtml.match(/<v:[a-z]+/gi) || []).length;
 
-    const realImgs = [...cleanDoc.querySelectorAll("img")].filter(isRealImage);
+    // Parse post-MSO Outlook DOM so checks inspect what Outlook actually sees!
+    const outlookParsedHtml = transpileVmlForOutlook(processMsoConditionalsForOutlook(cleanHtml));
+    const outlookDoc = parseHtmlDoc(outlookParsedHtml);
+
+    const realImgs = [...outlookDoc.querySelectorAll("img")].filter(isRealImage);
     const missingWidthImgs = realImgs.filter((img) => !img.getAttribute("width"));
 
-    const hasFlexOrGrid = /display\s*:\s*(inline-)?(flex|grid)/i.test(cleanHtml);
-    const hasRoundedOrShadow = /(border-radius|box-shadow)\s*:/i.test(cleanHtml);
+    // Detect bare <a> padded buttons (Outlook ignores padding on <a>)
+    const barePaddedAnchorButtons = detectBarePaddedAnchorButtons(outlookDoc);
+
+    // Detect custom web fonts loaded without an MSO fallback (Times New Roman bug)
+    const webFontsInfo = detectOutlookWebFontRisk(cleanHtml);
+
+    // Detect CSS gradients / background-image without solid background-color fallback
+    const bgRisk = detectOutlookBackgroundRisk(outlookDoc);
+
+    // Detect display:none elements missing mso-hide:all (mobile blocks leaking into Outlook)
+    const leakCount = detectOutlookDisplayNoneLeaks(outlookDoc).length;
+
+    // Detect max-width containers without explicit HTML width (or ghost table)
+    const unconstrainedMaxWidthCount = detectUnconstrainedMaxWidth(outlookDoc);
+
+    const hasFlexOrGrid = /display\s*:\s*(inline-)?(flex|grid)/i.test(outlookParsedHtml);
+    const hasRoundedOrShadow = /(border-radius|box-shadow)\s*:/i.test(outlookParsedHtml);
 
     const outlookChecks = [];
     if (origMsoBlocks > 0 && cleanMsoBlocks < origMsoBlocks) {
@@ -1319,7 +1345,7 @@
           ? " (including " + (origVmlCount - cleanVmlCount) + " VML button/shape tag(s))"
           : "";
       outlookChecks.push({
-        status: "warn",
+        status: "fail",
         title: "Outlook fallback blocks were removed",
         desc:
           "Removed " +
@@ -1354,11 +1380,31 @@
       });
     }
 
-    if (missingWidthImgs.length > 0) {
+    if (barePaddedAnchorButtons.length > 0) {
       outlookChecks.push({
         status: "warn",
+        title: barePaddedAnchorButtons.length + " button(s) lose padding in Classic Outlook",
+        desc: "Word's engine ignores padding on <a> links. Wrap CTA padding on a <td> cell or use a VML <v:roundrect> button.",
+        metric: barePaddedAnchorButtons.length + " collapsed",
+      });
+    }
+
+    if (blockedAssetCount > 0) {
+      outlookChecks.push({
+        status: "warn",
+        title: "Blocked SVG or base64 graphics (" + blockedAssetCount + ")",
+        desc: "Classic Windows Outlook blocks inline <svg> and data:image strings. Host them as PNG or JPG URLs.",
+        metric: blockedAssetCount + " blocked",
+        action: base64Count > 0 && !state.toggles.replaceBase64 ? "replace-base64" : null,
+        actionLabel: "Swap to hosted URL",
+      });
+    }
+
+    if (missingWidthImgs.length > 0) {
+      outlookChecks.push({
+        status: "fail",
         title: missingWidthImgs.length + " image(s) missing HTML width attribute",
-        desc: 'Classic Outlook ignores CSS max-width and may render images at full native resolution. Add width="..." on each <img>.',
+        desc: 'Classic Outlook ignores CSS max-width and renders images at full raw resolution. Add width="..." on each <img>.',
         metric: missingWidthImgs.length + " missing",
       });
     } else {
@@ -1370,25 +1416,67 @@
       });
     }
 
-    if (hasFlexOrGrid) {
+    if (webFontsInfo.timesNewRomanRisk) {
       outlookChecks.push({
         status: "warn",
+        title: "Times New Roman font fallback risk (" + webFontsInfo.fonts.slice(0, 2).join(", ") + ")",
+        desc: "Custom web font loaded without an <!--[if mso]> fallback rule. Classic Outlook often defaults to Times New Roman.",
+        metric: "No MSO font",
+      });
+    }
+
+    if (bgRisk.missingFallback > 0) {
+      outlookChecks.push({
+        status: "fail",
+        title: bgRisk.missingFallback + " CSS gradient or background-image missing solid fallback",
+        desc: "Classic Outlook strips CSS gradients and background-image. Add a solid background-color so text stays readable.",
+        metric: bgRisk.missingFallback + " unguarded",
+      });
+    } else if (bgRisk.total > 0) {
+      outlookChecks.push({
+        status: "pass",
+        title: "Background images fall back to solid color",
+        desc: "Classic Outlook ignores CSS gradients/background-image and shows your solid fallback color.",
+        metric: bgRisk.total + " guarded",
+      });
+    }
+
+    if (leakCount > 0) {
+      outlookChecks.push({
+        status: "warn",
+        title: leakCount + " hidden element(s) leak into Outlook",
+        desc: "Classic Outlook ignores display:none unless mso-hide:all is also set on the element.",
+        metric: leakCount + " leaked",
+      });
+    }
+
+    if (unconstrainedMaxWidthCount > 0) {
+      outlookChecks.push({
+        status: "warn",
+        title: "Container relies on max-width without Outlook ghost table",
+        desc: 'Classic Outlook ignores CSS max-width. Wrap in <!--[if mso]><table width="600"> or set width="600" on the table.',
+        metric: unconstrainedMaxWidthCount + " wide",
+      });
+    }
+
+    if (hasFlexOrGrid) {
+      outlookChecks.push({
+        status: "fail",
         title: "Flexbox or CSS Grid detected",
-        desc: "Classic Windows Outlook ignores flexbox and grid. Use HTML tables for side-by-side columns.",
+        desc: "Classic Windows Outlook ignores flexbox and grid, stacking columns vertically. Use HTML tables instead.",
         metric: "Flex / Grid",
       });
-    } else if (hasRoundedOrShadow) {
+    } else if (
+      barePaddedAnchorButtons.length === 0 &&
+      unconstrainedMaxWidthCount === 0 &&
+      bgRisk.missingFallback === 0
+    ) {
       outlookChecks.push({
         status: "pass",
-        title: "Table-safe layout (corners degrade cleanly)",
-        desc: "Classic Outlook shows square button corners and hides drop shadows, while layout stays intact.",
-        metric: "Word-safe",
-      });
-    } else {
-      outlookChecks.push({
-        status: "pass",
-        title: "Word-engine safe CSS detected",
-        desc: "No unsupported flexbox, grid, or fragile CSS properties found.",
+        title: hasRoundedOrShadow ? "Table-safe layout (corners degrade cleanly)" : "Word-engine safe CSS detected",
+        desc: hasRoundedOrShadow
+          ? "Classic Outlook renders square corners and skips shadows while keeping your layout intact."
+          : "No unsupported flexbox, grid, or fragile CSS properties found.",
         metric: "Word-safe",
       });
     }
@@ -1404,11 +1492,258 @@
       origBytes,
       cleanBytes,
       styleBytes,
+      webFontsInfo,
       gmailChecks,
       outlookChecks,
       gmailStatus: worstOf(gmailChecks),
       outlookStatus: worstOf(outlookChecks),
     };
+  }
+
+  /* ---------- Classic Windows Outlook (Word Engine) Helpers & Transpiler ---------- */
+
+  function processMsoConditionalsForOutlook(html) {
+    let out = html || "";
+    // 1. Hide non-MSO blocks (<!--[if !mso]><!--> ... <!--<![endif]-->)
+    out = out.replace(/<!--\[if\s+!mso[^\]]*\]>(?:<!-->)?[\s\S]*?(?:<!--)?<!\[endif\]-->/gi, "");
+    // 2. Unwrap positive Outlook MSO conditional blocks (MSO 9+ / Outlook 2007-2021)
+    out = out.replace(
+      /<!--\[if\s+(?!.*!mso)(?!.*\blte?\s+mso\s+[0-8]\b)[^\]]*\bmso\b[^\]]*\]>([\s\S]*?)<!\[endif\]-->/gi,
+      "$1"
+    );
+    // 3. Strip Office XML settings blocks (<xml><o:OfficeDocumentSettings>...</xml>) so DPI numbers do not render as text
+    out = out.replace(/<xml\b[\s\S]*?<\/xml>/gi, "");
+    return out;
+  }
+
+  function parseHtmlAttrs(attrStr) {
+    const attrs = {};
+    const re = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+    let m;
+    while ((m = re.exec(attrStr || "")) !== null) {
+      attrs[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4] || "";
+    }
+    return attrs;
+  }
+
+  function transpileVmlForOutlook(html) {
+    return (html || "").replace(
+      /<v:(roundrect|rect)\b([^>]*)>([\s\S]*?)<\/v:\1>/gi,
+      (_, shape, attrStr, inner) => {
+        const attrs = parseHtmlAttrs(attrStr);
+        const st = attrs.style || "";
+        const wMatch = st.match(/(?:^|;)\s*width\s*:\s*([^;]+)/i);
+        const hMatch = st.match(/(?:^|;)\s*height\s*:\s*([^;]+)/i);
+        const widthVal = wMatch ? wMatch[1].trim() : "auto";
+        const heightVal = hMatch ? hMatch[1].trim() : "42px";
+        const heightPx = parsePx(heightVal) || 42;
+
+        // Check inner <v:fill> / <v:stroke> overrides
+        const fillTag = inner.match(/<v:fill\b([^>]*)\/?>/i);
+        const fillAttrs = fillTag ? parseHtmlAttrs(fillTag[1]) : {};
+        const strokeTag = inner.match(/<v:stroke\b([^>]*)\/?>/i);
+        const strokeAttrs = strokeTag ? parseHtmlAttrs(strokeTag[1]) : {};
+
+        const isFilled = (attrs.filled || "").toLowerCase() !== "f" && (attrs.filled || "").toLowerCase() !== "false";
+        const isStroked = (attrs.stroked || "").toLowerCase() !== "f" && (attrs.stroked || "").toLowerCase() !== "false";
+
+        const bg = isFilled ? fillAttrs.color || attrs.fillcolor || "#228B22" : "transparent";
+        const strokeCol = strokeAttrs.color || attrs.strokecolor || "";
+        const borderCss = isStroked && strokeCol ? "1px solid " + strokeCol : "none";
+
+        let radiusPx = 0;
+        if (shape.toLowerCase() === "roundrect") {
+          const arcRaw = attrs.arcsize || "12%";
+          const arcNum = parseFloat(arcRaw);
+          if (!isNaN(arcNum)) {
+            radiusPx = arcRaw.includes("%") ? Math.round((arcNum / 100) * heightPx) : Math.round(arcNum * heightPx);
+          } else {
+            radiusPx = 6;
+          }
+        }
+
+        const cleanedInner = inner
+          .replace(/<w:anchorlock\b[^>]*\/?>/gi, "")
+          .replace(/<\/w:anchorlock>/gi, "")
+          .replace(/<v:fill\b[^>]*\/?>/gi, "")
+          .replace(/<v:stroke\b[^>]*\/?>/gi, "")
+          .replace(/<\/?v:textbox\b[^>]*>/gi, "")
+          .trim();
+
+        const contentHtml = attrs.href
+          ? `<a href="${escapeHtml(attrs.href)}" data-eu-vml="1" style="display:block;width:100%;text-decoration:none;color:inherit;">${cleanedInner}</a>`
+          : cleanedInner;
+
+        return (
+          `<table role="presentation" cellpadding="0" cellspacing="0" border="0" data-eu-vml="1" ` +
+          `style="display:inline-table;border-collapse:separate;width:${escapeHtml(widthVal)};margin:0;">` +
+          `<tr><td align="center" valign="middle" data-eu-vml="1" ` +
+          `style="height:${escapeHtml(heightVal)};width:${escapeHtml(widthVal)};background-color:${escapeHtml(bg)};border:${escapeHtml(borderCss)};border-radius:${radiusPx}px;padding:0 12px;">` +
+          `${contentHtml}</td></tr></table>`
+        );
+      }
+    );
+  }
+
+  function stripOutlookUnsupportedCssAtRules(cssText) {
+    const out = [];
+    let i = 0;
+    const len = (cssText || "").length;
+    while (i < len) {
+      if (cssText[i] === "@") {
+        const rest = cssText.slice(i);
+        const isDroppedAt = /^@(media|supports|font-face|keyframes|-webkit-keyframes|import)\b/i.test(rest);
+        if (isDroppedAt) {
+          const braceIdx = cssText.indexOf("{", i);
+          const semiIdx = cssText.indexOf(";", i);
+          if (semiIdx !== -1 && (braceIdx === -1 || semiIdx < braceIdx)) {
+            i = semiIdx + 1;
+            continue;
+          }
+          if (braceIdx !== -1) {
+            let depth = 1;
+            let j = braceIdx + 1;
+            while (j < len && depth > 0) {
+              if (cssText[j] === "{") depth++;
+              else if (cssText[j] === "}") depth--;
+              j++;
+            }
+            i = j;
+            continue;
+          }
+        }
+      }
+      out.push(cssText[i]);
+      i++;
+    }
+    return out.join("");
+  }
+
+  function detectOutlookWebFontRisk(html) {
+    const fonts = [];
+    const linkMatches = (html || "").matchAll(/fonts\.googleapis\.com\/css2?\?[^"'\s>]+/gi);
+    for (const m of linkMatches) {
+      const famMatches = m[0].matchAll(/family=([^&:]+)/gi);
+      for (const fm of famMatches) {
+        const name = decodeURIComponent(fm[1].replace(/\+/g, " ")).trim();
+        if (name && !fonts.includes(name)) fonts.push(name);
+      }
+    }
+    const ffMatches = (html || "").matchAll(/@font-face\s*\{[^}]*font-family\s*:\s*["']?([^;"'}]+)/gi);
+    for (const m of ffMatches) {
+      const name = m[1].trim();
+      if (name && !fonts.includes(name)) fonts.push(name);
+    }
+
+    const msoBlocks = (html || "").match(/<!--\[if\s+(?!.*!mso)[^\]]*mso[^\]]*\]>[\s\S]*?<!\[endif\]-->/gi) || [];
+    const hasMsoFontGuard = msoBlocks.some((b) => /font-family\s*:/i.test(b));
+
+    return {
+      fonts,
+      hasMsoFontGuard,
+      timesNewRomanRisk: fonts.length > 0 && !hasMsoFontGuard,
+    };
+  }
+
+  function detectBarePaddedAnchorButtons(doc) {
+    // Collect class selectors in <style> that assign both background and >= 6px padding
+    const paddedButtonClasses = new Set();
+    doc.querySelectorAll("style").forEach((s) => {
+      const css = stripOutlookUnsupportedCssAtRules(s.textContent || "");
+      const ruleRe = /([^{}]+)\{([^{}]+)\}/g;
+      let m;
+      while ((m = ruleRe.exec(css)) !== null) {
+        const sel = m[1];
+        const body = m[2];
+        const hasBg = /background(-color)?\s*:\s*(?!transparent|none)/i.test(body);
+        const padMatch = body.match(/padding(?:-(?:top|bottom|left|right))?\s*:\s*(\d+)px/i);
+        const hasPad = padMatch && parseInt(padMatch[1], 10) >= 6;
+        const borderMatch = body.match(/border(?:-(?:top|bottom))?\s*:\s*(\d+)px/i);
+        const hasBorderTrick = borderMatch && parseInt(borderMatch[1], 10) >= 6;
+        if (hasBg && hasPad && !hasBorderTrick) {
+          const clsMatches = sel.matchAll(/\.([a-zA-Z0-9_-]+)/g);
+          for (const cm of clsMatches) paddedButtonClasses.add(cm[1]);
+        }
+      }
+    });
+
+    const broken = [];
+    doc.querySelectorAll("a").forEach((a) => {
+      if (a.getAttribute("data-eu-vml") === "1" || a.closest('[data-eu-vml="1"]')) return;
+      const st = a.getAttribute("style") || "";
+      const inlineBg = /background(-color)?\s*:\s*(?!transparent|none)/i.test(st);
+      const inlinePadM = st.match(/padding(?:-(?:top|bottom|left|right))?\s*:\s*(\d+)px/i);
+      const inlinePad = inlinePadM && parseInt(inlinePadM[1], 10) >= 6;
+      const borderM = st.match(/border(?:-(?:top|bottom))?\s*:\s*(\d+)px/i);
+      const hasBorderTrick = borderM && parseInt(borderM[1], 10) >= 6;
+
+      const classList = [...a.classList];
+      const viaClass = classList.some((c) => paddedButtonClasses.has(c));
+
+      if (((inlineBg && inlinePad) || viaClass) && !hasBorderTrick) {
+        // Check if parent TD already provides the button background + padding (bulletproof table button)
+        const td = a.closest("td");
+        const tdSt = td ? td.getAttribute("style") || "" : "";
+        const tdHasBg = td && (Boolean(td.getAttribute("bgcolor")) || /background(-color)?\s*:\s*(?!transparent|none|#fff\b|#ffffff\b)/i.test(tdSt));
+        const tdPadM = tdSt.match(/padding(?:-(?:top|bottom))?\s*:\s*(\d+)px/i);
+        const tdHasPad = tdPadM && parseInt(tdPadM[1], 10) >= 6;
+        if (!(tdHasBg && tdHasPad)) {
+          broken.push(a);
+        }
+      }
+    });
+    return broken;
+  }
+
+  function detectOutlookBackgroundRisk(doc) {
+    let total = 0;
+    let missingFallback = 0;
+    doc.querySelectorAll("[style]").forEach((el) => {
+      const st = el.getAttribute("style") || "";
+      const hasBgImg = /background-image\s*:\s*(?!none)/i.test(st) || /(?:linear|radial)-gradient\s*\(/i.test(st);
+      if (!hasBgImg) return;
+      total++;
+      const hasSolidFallback =
+        Boolean(el.getAttribute("bgcolor")) ||
+        /background-color\s*:\s*(?!transparent|none)/i.test(st);
+      if (!hasSolidFallback) missingFallback++;
+    });
+    return { total, missingFallback };
+  }
+
+  function detectOutlookDisplayNoneLeaks(doc) {
+    const leaks = [];
+    if (!doc.body) return leaks;
+    doc.body.querySelectorAll("[style]").forEach((el) => {
+      const st = (el.getAttribute("style") || "").toLowerCase().replace(/\s+/g, "");
+      if (!st.includes("display:none")) return;
+      if (st.includes("mso-hide:all")) return;
+      if (st.includes("max-height:0") || st.includes("font-size:0")) return;
+      leaks.push(el);
+    });
+    return leaks;
+  }
+
+  function detectUnconstrainedMaxWidth(doc) {
+    let count = 0;
+    if (!doc.body) return 0;
+    doc.body.querySelectorAll("div, table").forEach((el) => {
+      const st = el.getAttribute("style") || "";
+      if (!/max-width\s*:\s*\d+px/i.test(st)) return;
+      if (el.tagName === "TABLE" && el.getAttribute("width") && !/%/.test(el.getAttribute("width"))) {
+        return; // Explicit pixel HTML width constrains Outlook
+      }
+      // Check if an ancestor table has an explicit pixel width (e.g. unwrapped MSO ghost table)
+      let anc = el.parentElement;
+      while (anc) {
+        if (anc.tagName === "TABLE" && anc.getAttribute("width") && /^\d+(px)?$/i.test(anc.getAttribute("width").trim())) {
+          return;
+        }
+        anc = anc.parentElement;
+      }
+      count++;
+    });
+    return count;
   }
 
   function buildGmailSimulatedHtml(cleanHtml, audit) {
@@ -1454,31 +1789,138 @@
     return html;
   }
 
-  function buildOutlookSimulatedHtml(cleanHtml) {
+  function buildOutlookSimulatedHtml(cleanHtml, audit) {
+    // 1. Real Outlook conditional comments: hide !mso, unwrap positive MSO blocks
+    let html = processMsoConditionalsForOutlook(cleanHtml || "");
+
+    // 2. Transpile VML <v:roundrect> and <v:rect> into faithful HTML equivalents
+    html = transpileVmlForOutlook(html);
+
+    // 3. Strip external webfont <link rel="stylesheet"> tags
+    html = html.replace(/<link\b[^>]*rel\s*=\s*["']stylesheet["'][^>]*>/gi, "");
+
+    // 4. Block inline <svg> and data:image base64 images (classic Outlook rejects both)
+    html = html.replace(
+      /<svg\b[\s\S]*?<\/svg>/gi,
+      '<span style="display:inline-block;padding:4px 8px;border:1px solid #C8C8C8;background:#F5F5F5;color:#B92C2C;font-family:Arial,sans-serif;font-size:11px;">[X] SVG blocked in Outlook</span>'
+    );
+    html = html.replace(
+      /<img\b([^>]*?)src\s*=\s*["']data:image\/[^"']+["']([^>]*)>/gi,
+      '<span style="display:inline-block;padding:4px 8px;border:1px solid #C8C8C8;background:#F5F5F5;color:#B92C2C;font-family:Arial,sans-serif;font-size:11px;vertical-align:middle;">[X] Base64 image blocked in Outlook</span>'
+    );
+
+    // 5. Parse into DOM so we can accurately apply Word-engine CSS & leak rules
+    const doc = parseHtmlDoc(html);
+
+    // 5a. Strip @media, @font-face, @import, @supports inside <style> blocks
+    doc.querySelectorAll("style").forEach((styleEl) => {
+      styleEl.textContent = stripOutlookUnsupportedCssAtRules(styleEl.textContent || "");
+    });
+
+    // 5b. Strip CSS gradients & background-image on inline styles (preserving any solid background-color)
+    doc.querySelectorAll("[style]").forEach((el) => {
+      if (el.getAttribute("data-eu-vml") === "1") return;
+      let st = el.getAttribute("style") || "";
+      st = st.replace(/background-image\s*:\s*[^;]+;?/gi, "");
+      st = st.replace(/background\s*:\s*[^;]*(?:linear-gradient|radial-gradient|url\()[^;]*;?/gi, "");
+      el.setAttribute("style", st);
+    });
+
+    // 5c. Simulate Times New Roman fallback bug when web fonts are declared without MSO font guard
+    const webFonts = audit && audit.webFontsInfo;
+    if (webFonts && webFonts.timesNewRomanRisk && webFonts.fonts.length > 0) {
+      const fontRe = new RegExp(
+        webFonts.fonts.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"),
+        "i"
+      );
+      doc.querySelectorAll("[style]").forEach((el) => {
+        const st = el.getAttribute("style") || "";
+        if (/font-family\s*:/i.test(st) && fontRe.test(st)) {
+          el.setAttribute(
+            "style",
+            st.replace(/font-family\s*:\s*[^;]+/gi, "font-family: 'Times New Roman', Times, serif")
+          );
+        }
+      });
+      doc.querySelectorAll("style").forEach((styleEl) => {
+        const css = styleEl.textContent || "";
+        if (fontRe.test(css)) {
+          styleEl.textContent = css.replace(
+            /font-family\s*:\s*[^;{}]+/gi,
+            (match) => (fontRe.test(match) ? "font-family: 'Times New Roman', Times, serif" : match)
+          );
+        }
+      });
+    }
+
+    // 5d. Reveal display:none blocks missing mso-hide:all (classic Outlook leak!)
+    detectOutlookDisplayNoneLeaks(doc).forEach((el) => {
+      el.setAttribute("data-eu-outlook-leak", "1");
+    });
+
+    // 5e. Inject Word-engine stylesheet
     const wordEngineCss = `
 <style id="__eu_outlook_sim__">
-  * {
+  *:not([data-eu-vml="1"]) {
     border-radius: 0 !important;
     box-shadow: none !important;
     text-shadow: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    float: none !important;
+    position: static !important;
+  }
+  table:not([data-eu-vml="1"]), td:not([data-eu-vml="1"]), th, div, section, header, footer, main, p {
+    background-image: none !important;
   }
   div, section, main, header, footer {
     max-width: none !important;
+    min-width: 0 !important;
+  }
+  table:not([width]):not([data-eu-vml="1"]) {
+    max-width: none !important;
+  }
+  a:not([data-eu-vml="1"]) {
+    padding: 0 !important;
+    margin: 0 !important;
   }
   [style*="display:flex"], [style*="display: flex"],
   [style*="display:inline-flex"], [style*="display: inline-flex"],
-  [style*="display:grid"], [style*="display: grid"] {
+  [style*="display:grid"], [style*="display: grid"],
+  div[style*="inline-block"], section[style*="inline-block"] {
     display: block !important;
   }
   img:not([width]) {
+    width: auto !important;
+    max-width: none !important;
     outline: 2px dashed #D97706 !important;
     outline-offset: 2px !important;
   }
+  [data-eu-outlook-leak="1"] {
+    display: block !important;
+    outline: 1.5px dashed #D97706 !important;
+    outline-offset: 2px !important;
+    position: relative !important;
+  }
+  [data-eu-outlook-leak="1"]::before {
+    content: "Leaked in Outlook (missing mso-hide:all)";
+    display: inline-block;
+    background: #FCEEA7;
+    color: #5C4708;
+    font-family: Arial, sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    margin-bottom: 4px;
+  }
 </style>`;
-    if ((cleanHtml || "").includes("</head>")) {
-      return cleanHtml.replace("</head>", wordEngineCss + "\n</head>");
+
+    let serialized = serializeDoc(doc, cleanHtml || "");
+    if (serialized.includes("</head>")) {
+      return serialized.replace("</head>", wordEngineCss + "\n</head>");
     }
-    return wordEngineCss + (cleanHtml || "");
+    return wordEngineCss + serialized;
   }
 
   function renderChecksRows(checks) {
@@ -1572,9 +2014,9 @@
       els.testSingleWrap.hidden = false;
       els.testCompareWrap.hidden = true;
       els.testChecksCard.innerHTML = renderChecksRows(audit.outlookChecks);
-      els.testPreviewLabel.textContent = "Classic Windows Outlook (Word Engine) Approximation";
-      els.testPreviewNote.textContent = "Square corners, no shadows or flexbox; dashed amber marks images missing HTML width";
-      els.testClientFrame.srcdoc = buildOutlookSimulatedHtml(state.lastSlimHtml);
+      els.testPreviewLabel.textContent = "Classic Windows Outlook (Word Engine)";
+      els.testPreviewNote.textContent = "Runs MSO comments & VML, strips @media/gradients/<a> padding, and blocks SVG/base64";
+      els.testClientFrame.srcdoc = buildOutlookSimulatedHtml(state.lastSlimHtml, audit);
     } else {
       els.testSingleWrap.hidden = true;
       els.testCompareWrap.hidden = false;
