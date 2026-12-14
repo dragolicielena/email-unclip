@@ -44,17 +44,12 @@
   };
 
   const els = {
-    statOriginalRef: document.getElementById("stat-original-ref"),
     statCurrent: document.getElementById("stat-current"),
-    statSavedKb: document.getElementById("stat-saved-kb"),
-    statSavedPct: document.getElementById("stat-saved-pct"),
+    statSavedInline: document.getElementById("stat-saved-inline"),
     kpiSizeBar: document.getElementById("kpi-size-bar"),
-    kpiSavedBar: document.getElementById("kpi-saved-bar"),
-    kpiGapsSummary: document.getElementById("kpi-gaps-summary"),
     clipPill: document.getElementById("clip-status-pill"),
     contentPill: document.getElementById("content-integrity-pill"),
     unsubStatus: document.getElementById("unsub-status-text"),
-    byteExact: document.getElementById("byte-exact-text"),
     advisorCard: document.getElementById("advisor-card"),
     advisorHeadline: document.getElementById("advisor-headline"),
     advisorTipsList: document.getElementById("advisor-tips-list"),
@@ -64,8 +59,6 @@
     tipsFilterRow: document.getElementById("tips-filter-row"),
     tipsResultsMeta: document.getElementById("tips-results-meta"),
     tipsModalList: document.getElementById("tips-modal-list"),
-    compBar: document.getElementById("composition-bar"),
-    compLegend: document.getElementById("composition-legend"),
     panelHome: document.getElementById("panel-home"),
     drillHeader: document.getElementById("drill-header"),
     drillTitle: document.getElementById("drill-title"),
@@ -94,8 +87,6 @@
     base64List: document.getElementById("base64-list"),
     sectionsList: document.getElementById("sections-list"),
     aiSummaryText: document.getElementById("ai-summary-text"),
-    previewClipBanner: document.getElementById("preview-clip-banner"),
-    previewClipDetail: document.getElementById("preview-clip-detail"),
     previewFrame: document.getElementById("email-preview-frame"),
     toggleHighlightSpace: document.getElementById("toggle-highlight-space"),
     viewDesktop: document.getElementById("view-desktop"),
@@ -1119,9 +1110,11 @@
     const saved = Math.max(0, orig - curr);
     const savedPct = orig ? Math.round((saved / orig) * 100) : 0;
 
-    // KPI 1: Email Size vs 102 KB
+    // Compact Size Summary
     els.statCurrent.textContent = fmtKb(curr);
-    els.statOriginalRef.textContent = "from " + fmtKb(orig);
+    els.statSavedInline.textContent =
+      saved > 0 ? "-" + fmtKb(saved) + " (" + savedPct + "% lighter)" : "Original: " + fmtKb(orig);
+
     const sizeBarPct = Math.min(100, (curr / GMAIL_CLIP_BYTES) * 100);
     els.kpiSizeBar.style.width = sizeBarPct.toFixed(1) + "%";
     els.kpiSizeBar.classList.remove("is-green", "is-canary", "is-danger");
@@ -1132,57 +1125,36 @@
       els.kpiSizeBar.classList.add("is-danger");
       els.clipPill.classList.add("is-danger");
       els.clipPill.textContent = "+" + fmtKb(diffBytes) + " over clip";
-      els.previewClipBanner.hidden = false;
-      els.previewClipDetail.textContent =
-        "Currently " + fmtKb(diffBytes) + " over 102 KB. Click 1. Safe Cleanup or click any yellow blank gap below to trim.";
     } else if (curr >= WARN_BYTES) {
       els.kpiSizeBar.classList.add("is-canary");
       els.clipPill.classList.add("is-warn");
       els.clipPill.textContent = fmtKb(Math.abs(diffBytes)) + " buffer";
-      els.previewClipBanner.hidden = true;
     } else {
       els.kpiSizeBar.classList.add("is-green");
       els.clipPill.classList.add("is-safe");
       els.clipPill.textContent = "Safe (" + fmtKb(Math.abs(diffBytes)) + " under)";
-      els.previewClipBanner.hidden = true;
     }
-
-    // KPI 2: Space Saved + Copy Integrity
-    els.statSavedKb.textContent = saved > 0 ? "-" + fmtKb(saved) : "0.0 KB";
-    els.statSavedPct.textContent = savedPct + "% lighter";
-    els.kpiSavedBar.style.width = Math.min(100, savedPct).toFixed(1) + "%";
-    els.byteExact.textContent = curr.toLocaleString() + " / " + GMAIL_CLIP_BYTES.toLocaleString() + " bytes";
-
-    const remainingSpacers = state.toggles.collapseAllSpacers
-      ? []
-      : a.spacers.filter((sp) => !state.excludedSpacers.has(sp.id));
-    const remainingSpacerPx = remainingSpacers.reduce((sum, sp) => sum + sp.heightPx, 0);
-    els.kpiGapsSummary.textContent = remainingSpacers.length
-      ? remainingSpacers.length + " blank gaps (" + remainingSpacerPx + "px)"
-      : "0 blank gaps";
 
     const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
     els.contentPill.textContent =
       wordsRemoved === 0
-        ? "All copy intact (0 words removed)"
-        : wordsRemoved + " words hidden from preview";
+        ? "All copy intact (0 words lost)"
+        : wordsRemoved + " words hidden";
 
     // Unsubscribe clip-line placement check
     const unsubMatch = cleanResult.html.toLowerCase().indexOf("unsubscribe");
     if (unsubMatch === -1) {
-      els.unsubStatus.textContent = "No unsubscribe text detected in HTML";
+      els.unsubStatus.textContent = "No unsubscribe text detected";
     } else {
       const unsubByteOffset = byteSize(cleanResult.html.slice(0, unsubMatch));
       if (curr > GMAIL_CLIP_BYTES && unsubByteOffset > GMAIL_CLIP_BYTES) {
-        els.unsubStatus.textContent =
-          "Risk: Unsubscribe link sits at " + fmtKb(unsubByteOffset) + " (hidden behind Gmail clip!)";
+        els.unsubStatus.textContent = "Unsubscribe clipped at " + fmtKb(unsubByteOffset);
       } else {
-        els.unsubStatus.textContent =
-          "Unsubscribe link sits safely at " + fmtKb(unsubByteOffset) + " (above 102 KB cutoff)";
+        els.unsubStatus.textContent = "Unsubscribe safe at " + fmtKb(unsubByteOffset);
       }
     }
 
-    // Proportional Composition Bar (computed cleanly via sequential non-overlapping diet diff)
+    // Remaining weight buckets for Advisor
     const afterAllSafeCode = applyTransformations(
       cleanResult.html,
       {
@@ -1208,33 +1180,7 @@
           .filter((sp) => !state.excludedSpacers.has(sp.id))
           .reduce((sum, sp) => sum + sp.bytes, 0);
 
-    const remainingBase64 = state.toggles.replaceBase64 ? 0 : a.base64Bytes;
-    const coreContent = Math.max(0, curr - remainingCodeFat - remainingMso - remainingSpace - remainingBase64);
-
-    const segments = [
-      { cls: "comp-content", label: "Your Content & Layout", bytes: coreContent },
-      { cls: "comp-code", label: "Invisible Clutter", bytes: remainingCodeFat },
-      { cls: "comp-mso", label: "Old Outlook Code", bytes: remainingMso },
-      { cls: "comp-space", label: "Empty Space Gaps", bytes: remainingSpace },
-      { cls: "comp-base64", label: "Pasted Images", bytes: remainingBase64 },
-    ].filter((s) => s.bytes >= 256);
-
-    const totalComp = segments.reduce((sum, s) => sum + s.bytes, 0) || 1;
-    els.compBar.innerHTML = segments
-      .map(
-        (s) =>
-          `<div class="comp-seg ${s.cls}" style="width:${((s.bytes / totalComp) * 100).toFixed(1)}%" title="${s.label}: ${fmtKb(s.bytes)}"></div>`
-      )
-      .join("");
-
-    els.compLegend.innerHTML = segments
-      .map(
-        (s) =>
-          `<span class="legend-item"><span class="legend-swatch ${s.cls}"></span>${s.label}: <strong>${fmtKb(s.bytes)}</strong></span>`
-      )
-      .join("");
-
-    // Update Big Always-Visible Human Email Advisor Tips Panel
+    // Update Human Email Advisor Panel
     renderAdvisorPanel(cleanResult, a, remainingCodeFat, remainingSpace, remainingMso);
 
     // AI Inbox Summary
@@ -1663,19 +1609,13 @@
     }
 
     els.advisorTipsList.innerHTML = cards
-      .slice(0, 3)
+      .slice(0, 2)
       .map(
         (c) =>
-          `<div class="advisor-tip-box ${c.isCompromise ? "is-compromise" : ""}">` +
-          `<div>` +
-          `<div class="advisor-tip-top">` +
-          `<span class="advisor-tip-title">${formatTipText(c.title)}</span>` +
-          `<span class="advisor-tip-badge">${escapeHtml(c.badge)}</span>` +
-          `</div>` +
-          `<p class="advisor-tip-body">${formatTipText(c.body)}</p>` +
-          `</div>` +
+          `<div class="adv-line">` +
+          `<div><strong>${formatTipText(c.title)} · ${escapeHtml(c.badge)}</strong>${formatTipText(c.body)}</div>` +
           (c.actionAttr
-            ? `<button type="button" class="advisor-tip-btn" ${c.actionAttr}>${escapeHtml(c.actionLabel)}</button>`
+            ? `<button type="button" class="adv-line-btn" ${c.actionAttr}>${escapeHtml(c.actionLabel)}</button>`
             : "") +
           `</div>`
       )
@@ -1887,14 +1827,14 @@
     }
   });
 
-  // 3 Clear Decision Presets (Safe -> + Blank Gaps -> + Skip Old Outlook)
+  // 2 Quick Cleanup Buttons
   document.getElementById("btn-preset-safe").addEventListener("click", () => {
     state.toggles.pruneUnusedCss = true;
     state.toggles.stripComments = true;
     state.toggles.stripWhitespace = true;
     state.toggles.stripEspAttrs = true;
     renderAll();
-    showToast("1. Safe Cleanup applied (100% identical look, Outlook safe)");
+    showToast("Safe bloat cleaned (100% identical look, Outlook safe)");
   });
 
   document.getElementById("btn-preset-gaps").addEventListener("click", () => {
@@ -1904,18 +1844,7 @@
     state.toggles.stripEspAttrs = true;
     state.toggles.collapseAllSpacers = true;
     renderAll();
-    showToast("2. Safe Cleanup + blank gaps removed (0 words lost)");
-  });
-
-  document.getElementById("btn-preset-b2c").addEventListener("click", () => {
-    state.toggles.pruneUnusedCss = true;
-    state.toggles.stripComments = true;
-    state.toggles.stripWhitespace = true;
-    state.toggles.stripEspAttrs = true;
-    state.toggles.collapseAllSpacers = true;
-    state.toggles.stripMsoComments = true;
-    renderAll();
-    showToast("3. B2C Max Slim applied (skipped old Desktop Outlook fallback code)");
+    showToast("Safe bloat + blank gaps removed (0 words lost)");
   });
 
   document.getElementById("btn-reset-toggles").addEventListener("click", () => {
@@ -1962,26 +1891,6 @@
     a.click();
     URL.revokeObjectURL(url);
     showToast("Downloaded email-slimmed.html");
-  });
-
-  document.getElementById("btn-copy-summary").addEventListener("click", async () => {
-    const a = state.analysis;
-    const r = state.lastResult;
-    if (!a || !r) return;
-    const saved = Math.max(0, a.originalBytes - r.bytes);
-    const wordsRemoved = Math.max(0, a.originalWords - r.words);
-    const summary =
-      `email-unclip Diet Summary:\n` +
-      `- Size: ${fmtKb(a.originalBytes)} -> ${fmtKb(r.bytes)} (saved ${fmtKb(saved)})\n` +
-      `- Gmail 102 KB status: ${r.bytes <= GMAIL_CLIP_BYTES ? "Safe (under 102 KB)" : "Still over 102 KB"}\n` +
-      `- Content preserved: ${wordsRemoved} words removed\n` +
-      `- Cleanup: ${r.stats.removedCssRules} unused CSS rules, ${r.stats.removedEspAttrs} ESP attributes, ${r.stats.removedSpacerCount} empty spacer blocks removed.`;
-    try {
-      await navigator.clipboard.writeText(summary);
-      showToast("Copied QA summary to clipboard");
-    } catch (_) {
-      showToast("Summary ready in console");
-    }
   });
 
   // Load sample & Paste modal
