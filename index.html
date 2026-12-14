@@ -66,11 +66,14 @@
         </div>
 
         <div class="diet-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Summary</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Notes</button>
           <button type="button" class="btn btn-outline btn-sm" id="btn-download-html">Download .html</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-html">Copy Slimmed HTML</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-html">Copy Clean HTML</button>
         </div>
       </div>
+
+      <!-- Plain-English Smart Recommendation -->
+      <div class="smart-tip" id="smart-tip" hidden></div>
 
       <!-- 102 KB Gauge -->
       <div class="gauge-wrap">
@@ -98,65 +101,66 @@
       <!-- LEFT: Hierarchy & Pick-What-to-Remove Controls -->
       <div class="panel controls-panel">
         <div class="panel-head">
-          <h2>Space &amp; Weight Hierarchy</h2>
+          <h2>What Is Taking Up Space</h2>
           <div class="panel-head-actions">
-            <button type="button" class="link-btn" id="btn-safe-preset">Auto-Slim Safe</button>
-            <button type="button" class="link-btn" id="btn-reset-toggles">Reset All</button>
+            <button type="button" class="btn btn-primary btn-xs" id="btn-safe-preset">Clean Safe Bloat</button>
+            <button type="button" class="link-btn" id="btn-reset-toggles">Reset</button>
           </div>
         </div>
 
-        <!-- Layer 1: Invisible Code Fat -->
+        <!-- Step 1: Invisible Clutter -->
         <div class="layer-card">
           <div class="layer-head">
             <div>
-              <span class="layer-kicker">Layer 1 · 0% Visual Change</span>
-              <h3>Invisible Code Fat</h3>
+              <span class="layer-kicker">Step 1 · Safe to remove, looks identical</span>
+              <h3>Invisible Clutter</h3>
             </div>
             <span class="layer-total" id="layer-code-kb">0.0 KB</span>
           </div>
           <div class="toggle-list" id="code-fat-list"></div>
+          <p class="already-clean-note" id="code-already-clean" hidden></p>
         </div>
 
-        <!-- Layer 2: Negative Space & Empty Spacer Blocks -->
+        <!-- Step 2: Empty Space & Tall Gaps -->
         <div class="layer-card">
           <div class="layer-head">
             <div>
-              <span class="layer-kicker">Layer 2 · Empty Gaps &amp; Spacer Tables</span>
-              <h3>Negative Space</h3>
+              <span class="layer-kicker">Step 2 · Blank gaps between blocks</span>
+              <h3>Empty Space &amp; Tall Gaps</h3>
             </div>
             <span class="layer-total" id="layer-space-kb">0.0 KB · 0px</span>
           </div>
           <div class="toggle-list" id="neg-space-toggles"></div>
           <div class="sub-list-head" id="spacer-items-head" hidden>
-            <span>Detected empty spacer rows (hover to spot in preview)</span>
+            <span>Blank gaps found (hover to spot on the right)</span>
             <span id="spacer-count-badge">0 found</span>
           </div>
           <div class="hierarchy-list" id="spacer-items-list"></div>
         </div>
 
-        <!-- Layer 2.5: Embedded Base64 Blobs (visible only if detected) -->
+        <!-- Heavy Embedded Images (visible only if detected) -->
         <div class="layer-card" id="base64-card" hidden>
           <div class="layer-head">
             <div>
-              <span class="layer-kicker">Heavy Alert · Inline Base64</span>
-              <h3>Embedded Image Data</h3>
+              <span class="layer-kicker">Quick Win · Heavy Embedded Images</span>
+              <h3>Images Pasted Inside Code</h3>
             </div>
             <span class="layer-total" id="layer-base64-kb">0.0 KB</span>
           </div>
           <div class="toggle-list" id="base64-list"></div>
         </div>
 
-        <!-- Layer 3: Content Sections Ranked Heaviest -> Lightest -->
+        <!-- Step 3: Your Sections Ranked Heaviest -> Lightest -->
         <div class="layer-card">
           <div class="layer-head">
             <div>
-              <span class="layer-kicker">Layer 3 · Ranked Heaviest to Lightest</span>
-              <h3>Content Sections</h3>
+              <span class="layer-kicker">Step 3 · Heaviest to lightest</span>
+              <h3>Your Email Sections</h3>
             </div>
             <span class="layer-total" id="layer-sections-count">0 sections</span>
           </div>
           <p class="layer-hint">
-            Hover any section to highlight it in the preview. Uncheck a heavy secondary block only if safe code + negative-space stripping is not enough.
+            Hover any section to highlight it in the preview. Only uncheck a section if Steps 1 and 2 are not enough.
           </p>
           <div class="hierarchy-list" id="sections-list"></div>
         </div>

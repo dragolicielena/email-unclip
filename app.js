@@ -55,6 +55,8 @@
     layerBase64Kb: document.getElementById("layer-base64-kb"),
     layerSectionsCount: document.getElementById("layer-sections-count"),
     codeFatList: document.getElementById("code-fat-list"),
+    codeAlreadyClean: document.getElementById("code-already-clean"),
+    smartTip: document.getElementById("smart-tip"),
     negSpaceToggles: document.getElementById("neg-space-toggles"),
     spacerItemsHead: document.getElementById("spacer-items-head"),
     spacerCountBadge: document.getElementById("spacer-count-badge"),
@@ -690,64 +692,83 @@
     const items = [
       {
         key: "pruneUnusedCss",
-        title: "Prune unused CSS rules in <style>",
-        desc: "Drops dead ESP theme selectors while keeping @media and Outlook rules safe.",
-        bytes: a.savings.pruneUnusedCss,
+        title: "Remove unused styling code",
+        shortName: "Unused styles",
+        desc: "Old design styles your email builder left behind. Looks identical in every inbox.",
+        bytes: Math.max(0, a.savings.pruneUnusedCss),
       },
       {
         key: "stripComments",
-        title: "Strip non-MSO HTML comments",
-        desc: "Removes builder debug comments while preserving <!--[if mso]> Outlook fallbacks.",
-        bytes: a.savings.stripComments,
+        title: "Remove hidden builder notes",
+        shortName: "Builder notes",
+        desc: "Invisible notes left by Stripo, HubSpot, or Klaviyo. Zero visual change.",
+        bytes: Math.max(0, a.savings.stripComments),
       },
       {
         key: "stripWhitespace",
-        title: "Minify indentation & line breaks",
-        desc: "Compresses empty formatting lines without altering a single visible character.",
-        bytes: a.savings.stripWhitespace,
+        title: "Remove blank lines in the file",
+        shortName: "Blank file lines",
+        desc: "Tightens empty line breaks inside the file without changing a single word.",
+        bytes: Math.max(0, a.savings.stripWhitespace),
       },
       {
         key: "stripEspAttrs",
-        title: "Strip ESP builder metadata attributes",
-        desc: "Removes esd-*, data-hs-*, data-testid, and empty class/style attributes.",
-        bytes: a.savings.stripEspAttrs,
+        title: "Remove leftover editor tags",
+        shortName: "Editor tags",
+        desc: "Internal drag-and-drop builder tags that subscribers never see.",
+        bytes: Math.max(0, a.savings.stripEspAttrs),
       },
       {
         key: "stripMsoComments",
-        title: "Strip Outlook MSO comments (Optional)",
-        desc: "Caution: only toggle if you do not target legacy Desktop Outlook.",
-        bytes: a.savings.stripMsoComments,
+        title: "Remove old Windows Outlook backup code",
+        shortName: "Old Outlook code",
+        desc: "Extra fallback code for old desktop Outlook. Safe to remove if most of your list reads on Gmail or Apple Mail.",
+        bytes: Math.max(0, a.savings.stripMsoComments),
         caution: true,
       },
     ];
 
-    const safeTotal =
-      Math.max(0, a.savings.pruneUnusedCss) +
-      Math.max(0, a.savings.stripComments) +
-      Math.max(0, a.savings.stripWhitespace) +
-      Math.max(0, a.savings.stripEspAttrs);
-    els.layerCodeKb.textContent = fmtKb(safeTotal);
+    const actionable = items.filter((item) => item.bytes >= 50);
+    const alreadyClean = items.filter((item) => item.bytes < 50 && !item.caution);
 
-    els.codeFatList.innerHTML = items
-      .map((item) => {
-        const checked = state.toggles[item.key];
-        const save = Math.max(0, item.bytes);
-        const tagClass = item.caution
-          ? "savings-tag is-caution"
-          : save > 0
-          ? "savings-tag"
-          : "savings-tag is-zero";
-        return (
-          `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
-          `<div class="toggle-left">` +
-          `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
-          `<div><span class="toggle-title">${escapeHtml(item.title)}</span><span class="toggle-desc">${escapeHtml(item.desc)}</span></div>` +
-          `</div>` +
-          `<span class="${tagClass}">${save > 0 ? "-" + fmtKb(save) : "0 KB"}</span>` +
-          `</label>`
-        );
-      })
-      .join("");
+    // Show safe items sorted heaviest -> lightest first, then optional Outlook item at bottom
+    actionable.sort((x, y) => {
+      if (Boolean(x.caution) !== Boolean(y.caution)) return x.caution ? 1 : -1;
+      return y.bytes - x.bytes;
+    });
+
+    const totalPossible = actionable.reduce((sum, item) => sum + item.bytes, 0);
+    els.layerCodeKb.textContent = fmtKb(totalPossible) + " available";
+
+    if (!actionable.length) {
+      els.codeFatList.innerHTML =
+        `<div class="toggle-row"><div class="toggle-left"><div><span class="toggle-title">Nice! No invisible clutter found.</span><span class="toggle-desc">Your email code is already clean. Check Empty Space or Your Sections below.</span></div></div></div>`;
+    } else {
+      els.codeFatList.innerHTML = actionable
+        .map((item) => {
+          const checked = state.toggles[item.key];
+          const tagClass = item.caution ? "savings-tag is-caution" : "savings-tag";
+          const badgeHtml = item.caution ? `<span class="caution-badge">Check Outlook</span>` : "";
+          return (
+            `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
+            `<div class="toggle-left">` +
+            `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
+            `<div><span class="toggle-title">${escapeHtml(item.title)}${badgeHtml}</span><span class="toggle-desc">${escapeHtml(item.desc)}</span></div>` +
+            `</div>` +
+            `<span class="${tagClass}">-${fmtKb(item.bytes)}</span>` +
+            `</label>`
+          );
+        })
+        .join("");
+    }
+
+    if (alreadyClean.length) {
+      els.codeAlreadyClean.hidden = false;
+      els.codeAlreadyClean.textContent =
+        "Already clean (0 KB): " + alreadyClean.map((x) => x.shortName).join(", ");
+    } else {
+      els.codeAlreadyClean.hidden = true;
+    }
   }
 
   function renderNegativeSpaceControls(a) {
@@ -756,33 +777,37 @@
     const negItems = [
       {
         key: "collapseAllSpacers",
-        title: "Remove all empty spacer tables & &nbsp; rows",
-        desc: `Removes ${a.spacers.length} empty gap blocks (${a.totalSpacerHeight}px of empty vertical scroll) with 0 content lost.`,
-        bytes: a.savings.collapseAllSpacers,
+        title: "Remove all blank gap blocks",
+        desc: `Removes ${a.spacers.length} empty spacing blocks (${a.totalSpacerHeight}px of empty vertical scroll) with 0 words lost.`,
+        bytes: Math.max(0, a.savings.collapseAllSpacers),
       },
       {
         key: "tightenPadding",
-        title: "Tighten oversized negative space (36px+ -> 16px)",
-        desc: "Compacts tall empty spacer heights and large vertical padding while keeping breathing room.",
-        bytes: a.savings.tightenPadding,
+        title: "Tighten extra-tall gaps (36px+ -> 16px)",
+        desc: "Shrinks tall blank padding down to a cleaner height while keeping breathing room.",
+        bytes: Math.max(0, a.savings.tightenPadding),
       },
-    ];
+    ].filter((item) => item.bytes >= 50 || item.key === "collapseAllSpacers");
 
-    els.negSpaceToggles.innerHTML = negItems
-      .map((item) => {
-        const checked = state.toggles[item.key];
-        const save = Math.max(0, item.bytes);
-        return (
-          `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
-          `<div class="toggle-left">` +
-          `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
-          `<div><span class="toggle-title">${escapeHtml(item.title)}</span><span class="toggle-desc">${escapeHtml(item.desc)}</span></div>` +
-          `</div>` +
-          `<span class="savings-tag ${save > 0 ? "" : "is-zero"}">${save > 0 ? "-" + fmtKb(save) : "0 KB"}</span>` +
-          `</label>`
-        );
-      })
-      .join("");
+    if (a.spacers.length === 0 && negItems.every((i) => i.bytes < 50)) {
+      els.negSpaceToggles.innerHTML =
+        `<div class="toggle-row"><div class="toggle-left"><div><span class="toggle-title">No empty spacer blocks found</span><span class="toggle-desc">This email does not use bloated empty spacer tables.</span></div></div></div>`;
+    } else {
+      els.negSpaceToggles.innerHTML = negItems
+        .map((item) => {
+          const checked = state.toggles[item.key];
+          return (
+            `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
+            `<div class="toggle-left">` +
+            `<input type="checkbox" data-toggle-key="${item.key}" ${checked ? "checked" : ""}>` +
+            `<div><span class="toggle-title">${escapeHtml(item.title)}</span><span class="toggle-desc">${escapeHtml(item.desc)}</span></div>` +
+            `</div>` +
+            `<span class="savings-tag ${item.bytes > 0 ? "" : "is-zero"}">${item.bytes > 0 ? "-" + fmtKb(item.bytes) : "0 KB"}</span>` +
+            `</label>`
+          );
+        })
+        .join("");
+    }
 
     if (a.spacers.length > 0) {
       els.spacerItemsHead.hidden = false;
@@ -826,8 +851,8 @@
       `<div class="toggle-left">` +
       `<input type="checkbox" data-toggle-key="replaceBase64" ${checked ? "checked" : ""}>` +
       `<div>` +
-      `<span class="toggle-title">Replace ${a.base64Count} inline Base64 image(s) with hosted URL placeholder</span>` +
-      `<span class="toggle-desc">Inline data:image strings bloat HTML massively and are blocked by Gmail/Outlook anyway. Host them on your CDN instead.</span>` +
+      `<span class="toggle-title">Swap ${a.base64Count} pasted image(s) for a hosted image link</span>` +
+      `<span class="toggle-desc">Images pasted directly inside HTML add huge weight and are often blocked by Gmail. Host them in your ESP media library instead.</span>` +
       `</div>` +
       `</div>` +
       `<span class="savings-tag">-${fmtKb(Math.max(0, a.savings.replaceBase64))}</span>` +
@@ -986,6 +1011,33 @@
       els.previewClipBanner.hidden = true;
     }
 
+    // Plain-English Smart Recommendation Banner
+    els.smartTip.hidden = false;
+    if (curr > GMAIL_CLIP_BYTES) {
+      const overStr = fmtKb(diffBytes);
+      const topMoves = [];
+      if (!state.toggles.pruneUnusedCss && a.savings.pruneUnusedCss >= 512) {
+        topMoves.push("unused styling (-" + fmtKb(a.savings.pruneUnusedCss) + ")");
+      }
+      if (!state.toggles.collapseAllSpacers && a.savings.collapseAllSpacers >= 512) {
+        topMoves.push("blank gap blocks (-" + fmtKb(a.savings.collapseAllSpacers) + ")");
+      }
+      if (!state.toggles.stripComments && a.savings.stripComments >= 512) {
+        topMoves.push("builder notes (-" + fmtKb(a.savings.stripComments) + ")");
+      }
+      if (!state.toggles.stripMsoComments && a.savings.stripMsoComments >= 4096) {
+        topMoves.push("old Outlook backup code (-" + fmtKb(a.savings.stripMsoComments) + ")");
+      }
+      els.smartTip.classList.remove("is-safe");
+      els.smartTip.innerHTML = topMoves.length
+        ? `<strong>Quick fix:</strong> You are <strong>${overStr}</strong> over Gmail's 102 KB limit. Click <strong>Clean Safe Bloat</strong> or check ${topMoves.slice(0, 3).join(", ")} without deleting your content.`
+        : `<strong>Still ${overStr} over 102 KB:</strong> Check Step 3 (Your Email Sections) to trim your heaviest optional block.`;
+    } else {
+      els.smartTip.classList.add("is-safe");
+      els.smartTip.innerHTML =
+        `<strong>Ready to send:</strong> Your email is <strong>${fmtKb(Math.abs(diffBytes))} under Gmail's 102 KB limit</strong> with <strong>${wordsRemoved === 0 ? "all copy intact" : wordsRemoved + " words trimmed"}</strong>. Click <strong>Copy Clean HTML</strong> when ready.`;
+    }
+
     // Word integrity badge
     const wordsRemoved = Math.max(0, a.originalWords - cleanResult.words);
     els.contentPill.textContent =
@@ -1021,6 +1073,13 @@
     );
     const remainingCodeFat = Math.max(0, curr - afterAllSafeCode.bytes);
 
+    const afterMsoToo = state.toggles.stripMsoComments
+      ? afterAllSafeCode
+      : applyTransformations(afterAllSafeCode.html, { stripMsoComments: true }, false);
+    const remainingMso = state.toggles.stripMsoComments
+      ? 0
+      : Math.max(0, afterAllSafeCode.bytes - afterMsoToo.bytes);
+
     const remainingSpace = state.toggles.collapseAllSpacers
       ? 0
       : a.spacers
@@ -1028,14 +1087,15 @@
           .reduce((sum, sp) => sum + sp.bytes, 0);
 
     const remainingBase64 = state.toggles.replaceBase64 ? 0 : a.base64Bytes;
-    const coreContent = Math.max(0, curr - remainingCodeFat - remainingSpace - remainingBase64);
+    const coreContent = Math.max(0, curr - remainingCodeFat - remainingMso - remainingSpace - remainingBase64);
 
     const segments = [
-      { cls: "comp-content", label: "Core Content & Layout", bytes: coreContent },
-      { cls: "comp-code", label: "Invisible Code Fat", bytes: remainingCodeFat },
-      { cls: "comp-space", label: "Negative Space Markup", bytes: remainingSpace },
-      { cls: "comp-base64", label: "Embedded Base64", bytes: remainingBase64 },
-    ].filter((s) => s.bytes > 0);
+      { cls: "comp-content", label: "Your Content & Layout", bytes: coreContent },
+      { cls: "comp-code", label: "Invisible Clutter", bytes: remainingCodeFat },
+      { cls: "comp-mso", label: "Old Outlook Code", bytes: remainingMso },
+      { cls: "comp-space", label: "Empty Space Gaps", bytes: remainingSpace },
+      { cls: "comp-base64", label: "Pasted Images", bytes: remainingBase64 },
+    ].filter((s) => s.bytes >= 256);
 
     const totalComp = segments.reduce((sum, s) => sum + s.bytes, 0) || 1;
     els.compBar.innerHTML = segments
