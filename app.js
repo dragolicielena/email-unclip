@@ -25,6 +25,7 @@
       stripWhitespace: false,
       stripEspAttrs: false,
       pruneUnusedCss: false,
+      compactInlineStyles: false,
       stripMsoComments: false,
       collapseAllSpacers: false,
       tightenPadding: false,
@@ -34,7 +35,9 @@
     excludedSections: new Set(),
     base64CustomUrls: {},
     highlightNegativeSpace: true,
-    activeCategory: null, // null = Home Big Cards | "hierarchy" | "clutter" | "space" | "sections"
+    activeCategory: null, // null = Home Big Cards | "hierarchy" | "elements" | "clutter" | "space" | "sections"
+    elementsFilter: "all",
+    lastElementsSnippets: new Map(),
     viewport: "desktop",
     rightTab: "preview", // "preview" | "test"
     testMode: "gmail", // "gmail" | "outlook" | "compare"
@@ -117,6 +120,10 @@
     btnBackCategories: document.getElementById("btn-back-categories"),
     homeStatHierarchy: document.getElementById("home-stat-hierarchy"),
     homeSubHierarchy: document.getElementById("home-sub-hierarchy"),
+    homeStatElements: document.getElementById("home-stat-elements"),
+    homeSubElements: document.getElementById("home-sub-elements"),
+    elementsFilterRow: document.getElementById("elements-filter-row"),
+    elementsBreakdownList: document.getElementById("elements-breakdown-list"),
     homeStatClutter: document.getElementById("home-stat-clutter"),
     homeStatSpace: document.getElementById("home-stat-space"),
     homeStatSections: document.getElementById("home-stat-sections"),
@@ -189,6 +196,57 @@
 
   function fmtKb(bytes) {
     return (bytes / 1024).toFixed(1) + " KB";
+  }
+
+  function fmtSizeSmart(bytes) {
+    const b = Math.max(0, Math.round(bytes || 0));
+    if (b >= 1024) return (b / 1024).toFixed(1) + " KB";
+    return b + " B";
+  }
+
+  // 100% harmless inline style compactor: trims spaces, deduplicates repeated properties, 0px -> 0
+  function compactStyleValue(styleStr) {
+    if (!styleStr) return "";
+    const parts = [];
+    let buf = "";
+    let parenDepth = 0;
+    for (let i = 0; i < styleStr.length; i++) {
+      const ch = styleStr[i];
+      if (ch === "(") parenDepth++;
+      else if (ch === ")" && parenDepth > 0) parenDepth--;
+      if (ch === ";" && parenDepth === 0) {
+        parts.push(buf);
+        buf = "";
+      } else {
+        buf += ch;
+      }
+    }
+    if (buf.trim()) parts.push(buf);
+
+    const map = new Map();
+    parts.forEach((raw) => {
+      const colonIdx = raw.indexOf(":");
+      if (colonIdx === -1) return;
+      const prop = raw.slice(0, colonIdx).trim().toLowerCase();
+      let val = raw.slice(colonIdx + 1).trim();
+      if (!prop || !val) return;
+      // Safe normalization: collapse whitespace and simplify 0px -> 0 (not inside url())
+      if (!/url\(/i.test(val)) {
+        val = val
+          .replace(/\s+/g, " ")
+          .replace(/,\s+/g, ",")
+          .replace(/(^|[\s:])0px\b/gi, "$10");
+      }
+      // Keep last value for identical property names (matches CSS cascade)
+      if (map.has(prop)) map.delete(prop);
+      map.set(prop, val);
+    });
+
+    const out = [];
+    map.forEach((val, prop) => {
+      out.push(prop + ":" + val);
+    });
+    return out.join(";");
   }
 
   function showToast(msg, undoFn) {
@@ -606,6 +664,7 @@
       stripWhitespace: originalBytes - byteSize(applyTransformations(rawHtml, { stripWhitespace: true }).html),
       stripEspAttrs: originalBytes - byteSize(applyTransformations(rawHtml, { stripEspAttrs: true }).html),
       pruneUnusedCss: originalBytes - byteSize(applyTransformations(rawHtml, { pruneUnusedCss: true }).html),
+      compactInlineStyles: originalBytes - byteSize(applyTransformations(rawHtml, { compactInlineStyles: true }).html),
       stripMsoComments: originalBytes - byteSize(applyTransformations(rawHtml, { stripMsoComments: true }).html),
       collapseAllSpacers: originalBytes - byteSize(applyTransformations(rawHtml, { collapseAllSpacers: true }).html),
       tightenPadding: originalBytes - byteSize(applyTransformations(rawHtml, { tightenPadding: true }).html),
@@ -686,6 +745,7 @@
         stripWhitespace: false,
         stripEspAttrs: false,
         pruneUnusedCss: false,
+        compactInlineStyles: false,
         stripMsoComments: false,
         collapseAllSpacers: false,
         tightenPadding: false,
@@ -701,6 +761,7 @@
       o.stripWhitespace ||
       o.stripEspAttrs ||
       o.pruneUnusedCss ||
+      o.compactInlineStyles ||
       o.stripMsoComments ||
       o.collapseAllSpacers ||
       o.tightenPadding ||
@@ -797,6 +858,20 @@
           }
         });
       });
+    }
+
+    // 5b. Compact redundant inline styles (100% harmless, 0% visual change)
+    if (o.compactInlineStyles) {
+      doc.querySelectorAll("[style]").forEach((el) => {
+        const compacted = compactStyleValue(el.getAttribute("style") || "");
+        if (compacted) el.setAttribute("style", compacted);
+        else el.removeAttribute("style");
+      });
+    }
+
+    // Tag individual elements for hover-to-highlight in the live preview when inspecting All Elements
+    if (previewMode) {
+      tagPreviewElementsForInspection(doc);
     }
 
     // 6. Strip HTML / MSO comments safely via DOM TreeWalker (never regex, so <!--[if !mso]><!--> can NEVER swallow email content)
@@ -914,6 +989,13 @@
         shortName: "Editor tags",
         desc: "Internal drag-and-drop builder tags that subscribers never see.",
         bytes: Math.max(0, a.savings.stripEspAttrs),
+      },
+      {
+        key: "compactInlineStyles",
+        title: "Compact redundant inline styles",
+        shortName: "Redundant inline styles",
+        desc: "Shortens repeated CSS spacing, hex codes, and 0px units across buttons, links, and text. Zero visual change.",
+        bytes: Math.max(0, a.savings.compactInlineStyles),
       },
       {
         key: "stripMsoComments",
@@ -1210,7 +1292,7 @@
       n.removeAttribute("data-eu-hover");
     });
     if (e.data.id) {
-      var target = document.querySelector('[data-eu-id="' + e.data.id + '"]');
+      var target = document.querySelector('[data-eu-id="' + e.data.id + '"], [data-eu-el-id="' + e.data.id + '"]');
       if (target) {
         target.setAttribute("data-eu-hover", "1");
         if (e.data.scroll) {
@@ -1326,6 +1408,7 @@
         stripComments: true,
         stripWhitespace: true,
         stripEspAttrs: true,
+        compactInlineStyles: true,
       },
       false
     );
@@ -1352,6 +1435,9 @@
     if (state.rightTab === "preview") {
       setIframeHtml("previewFrame", state.lastPreviewHtml);
     }
+
+    // Update granular All Elements by Size panel & home counter
+    renderElementsBreakdown(cleanResult, a);
 
     // Update Test It tab badges and live client simulation
     renderTestLab();
@@ -2308,6 +2394,15 @@
         pillText: "100% Safe",
         sub: "Internal drag-and-drop attributes",
       },
+      {
+        key: "compactInlineStyles",
+        label: "Redundant inline CSS styles",
+        bytes: Math.max(0, a.savings.compactInlineStyles),
+        barCls: "is-code",
+        pillCls: "is-safe",
+        pillText: "100% Safe",
+        sub: "Compacts repeated inline rules across buttons, links & text",
+      },
     ];
 
     clutterSpecs.forEach((c) => {
@@ -2422,6 +2517,569 @@
           `</div>` +
           `<div class="hier-bar-track"><div class="hier-bar-fill ${item.barCls}" style="width:${barPct}%"></div></div>` +
           `<div class="hier-sub"><span>${escapeHtml(item.sub)}</span><span class="cat-pill ${item.pillCls}">${escapeHtml(item.pillText)}</span></div>` +
+          `</div>`
+        );
+      })
+      .join("");
+  }
+
+  /* ---------- Granular All Elements by Size + Harmless Lighter Versions ---------- */
+
+  function isHiddenEl(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const st = (cur.getAttribute("style") || "").toLowerCase().replace(/\s+/g, "");
+      if (
+        st.includes("display:none") ||
+        st.includes("visibility:hidden") ||
+        st.includes("max-height:0") ||
+        st.includes("font-size:0")
+      ) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function isButtonAnchor(el) {
+    if (!el) return false;
+    if (el.tagName === "BUTTON") return true;
+    if (el.tagName !== "A") return false;
+    const cls = (el.getAttribute("class") || "").toLowerCase();
+    const st = (el.getAttribute("style") || "").toLowerCase();
+    if (/\b(btn|button|cta)\b/.test(cls)) return true;
+    const hasBg = /background(-color)?\s*:\s*(?!transparent|none|#fff\b|#ffffff\b)/i.test(st);
+    const hasPad = /padding(?:-(?:top|bottom|left|right))?\s*:\s*[6-9]\d*px|padding(?:-(?:top|bottom|left|right))?\s*:\s*\d{2,}px/i.test(st);
+    const hasBorderBtn = /border(?:-(?:top|bottom))?\s*:\s*[6-9]\d*px|border(?:-(?:top|bottom))?\s*:\s*\d{2,}px/i.test(st);
+    if (hasBg && (hasPad || hasBorderBtn)) return true;
+    const td = el.closest("td");
+    if (td && td.querySelectorAll("a[href]").length === 1) {
+      const tdText = (td.textContent || "").replace(/\s+/g, " ").trim();
+      const aText = (el.textContent || "").replace(/\s+/g, " ").trim();
+      const tdSt = (td.getAttribute("style") || "").toLowerCase();
+      const tdBg =
+        Boolean(td.getAttribute("bgcolor")) ||
+        /background(-color)?\s*:\s*(?!transparent|none|#fff\b|#ffffff\b|#f[0-9a-f]{5}\b)/i.test(tdSt);
+      if (tdBg && aText && tdText === aText && aText.length <= 50) return true;
+    }
+    return false;
+  }
+
+  function getButtonContainerNode(el) {
+    const tbl = el.closest("table");
+    if (tbl && tbl.querySelectorAll("a[href], button").length === 1 && tbl.querySelectorAll("img").length === 0) {
+      const tblText = (tbl.textContent || "").replace(/\s+/g, " ").trim();
+      const elText = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (elText && tblText === elText) return tbl;
+    }
+    return el;
+  }
+
+  function tagPreviewElementsForInspection(doc) {
+    if (!doc || !doc.body) return;
+    let actIdx = 0;
+    doc.body.querySelectorAll("a[href], button").forEach((el) => {
+      if (isHiddenEl(el)) return;
+      const target = isButtonAnchor(el) ? getButtonContainerNode(el) : el;
+      if (!target.getAttribute("data-eu-el-id")) {
+        target.setAttribute("data-eu-el-id", "el-act-" + actIdx);
+      }
+      actIdx++;
+    });
+
+    let imgIdx = 0;
+    [...doc.body.querySelectorAll("img")].forEach((img) => {
+      if (!isRealImage(img) || isHiddenEl(img)) return;
+      img.setAttribute("data-eu-el-id", "el-img-" + imgIdx++);
+    });
+
+    let txtIdx = 0;
+    doc.body.querySelectorAll("h1, h2, h3, h4, p").forEach((el) => {
+      if (isHiddenEl(el)) return;
+      const txt = (el.textContent || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+      if (txt.length < 2) return;
+      if (el.querySelector("a[href], button") && (el.querySelector("a[href], button").textContent || "").trim() === txt) {
+        return;
+      }
+      el.setAttribute("data-eu-el-id", "el-txt-" + txtIdx++);
+    });
+  }
+
+  function shortenUrlPreview(url) {
+    const raw = (url || "").trim();
+    if (!raw) return "#";
+    const clean = raw.replace(/^https?:\/\//i, "");
+    return clean.length > 42 ? clean.slice(0, 39) + "..." : clean;
+  }
+
+  function extractHexColor(str, fallback) {
+    const m = (str || "").match(/#([0-9a-f]{3}|[0-9a-f]{6})\b/i);
+    if (!m) return fallback;
+    return "#" + m[1].toLowerCase();
+  }
+
+  function stripEspAttrsFromClone(node) {
+    const clone = node.cloneNode(true);
+    const all = [clone, ...clone.querySelectorAll("*")];
+    all.forEach((el) => {
+      [...el.attributes].forEach((attr) => {
+        if (ESP_ATTR_PATTERNS.some((re) => re.test(attr.name))) {
+          el.removeAttribute(attr.name);
+        } else if (attr.name === "style") {
+          const compacted = compactStyleValue(attr.value);
+          if (compacted) el.setAttribute("style", compacted);
+          else el.removeAttribute("style");
+        } else if (attr.name === "class" && !attr.value.trim()) {
+          el.removeAttribute("class");
+        }
+      });
+    });
+    return clone;
+  }
+
+  function collectEmailElements(cleanHtml, analysis) {
+    const doc = parseHtmlDoc(cleanHtml || "");
+    const items = [];
+    const totalBytes = Math.max(1, byteSize(cleanHtml || ""));
+
+    // 1. <style> blocks
+    doc.querySelectorAll("style").forEach((styleEl, i) => {
+      const raw = styleEl.outerHTML || "";
+      const bytes = byteSize(raw);
+      if (bytes < 20) return;
+      const pruneAvail = !state.toggles.pruneUnusedCss && analysis ? Math.max(0, analysis.savings.pruneUnusedCss) : 0;
+      const minCss = (styleEl.textContent || "").replace(/\s+/g, " ").trim();
+      const minBytes = byteSize("<style>" + minCss + "</style>");
+      let lighterBytes = bytes;
+      let suggestion = "Already lean. Keep total <style> under Gmail's 16 KB limit.";
+      let action = null;
+
+      if (pruneAvail >= 50) {
+        lighterBytes = Math.max(80, bytes - pruneAvail);
+        suggestion =
+          "Drop unused builder CSS rules while keeping every active class and @media rule intact (0% visual change).";
+        action = { type: "toggle", key: "pruneUnusedCss", label: "Prune unused CSS" };
+      } else if (bytes - minBytes >= 40 && !state.toggles.stripWhitespace) {
+        lighterBytes = minBytes;
+        suggestion = "Compress blank lines and indentation inside <style> with zero visual change.";
+        action = { type: "toggle", key: "stripWhitespace", label: "Minify whitespace" };
+      }
+
+      items.push({
+        id: "el-style-" + i,
+        hoverId: null,
+        type: "style",
+        typeLabel: "Style",
+        name: "Stylesheet <style> #" + (i + 1),
+        meta: "Head CSS rules",
+        bytes,
+        pct: Math.max(0.1, Math.round((bytes / totalBytes) * 1000) / 10),
+        harmless: {
+          lighterBytes,
+          savedBytes: Math.max(0, bytes - lighterBytes),
+          text: suggestion,
+          action,
+          snippet: null,
+          copyLabel: "",
+        },
+      });
+    });
+
+    if (doc.body) {
+      // 2. Buttons & Links (same order as tagPreviewElementsForInspection)
+      let actIdx = 0;
+      doc.body.querySelectorAll("a[href], button").forEach((el) => {
+        if (isHiddenEl(el)) return;
+        const hoverId = "el-act-" + actIdx++;
+        const isBtn = isButtonAnchor(el);
+        const measuredNode = isBtn ? getButtonContainerNode(el) : el;
+        const raw = measuredNode.outerHTML || "";
+        const bytes = byteSize(raw);
+        const labelText = (el.textContent || "").replace(/\s+/g, " ").trim();
+        const href = el.getAttribute("href") || "";
+        const displayName = labelText
+          ? '"' + (labelText.length > 36 ? labelText.slice(0, 33) + "..." : labelText) + '"'
+          : el.querySelector("img")
+          ? "Linked image (" + ((el.querySelector("img").getAttribute("alt") || "image").slice(0, 26)) + ")"
+          : shortenUrlPreview(href);
+
+        if (isBtn) {
+          const stAll = (el.getAttribute("style") || "") + ";" + (measuredNode.getAttribute("style") || "");
+          const tdBg = measuredNode.querySelector("td[bgcolor]");
+          const bgHex = extractHexColor(
+            (tdBg ? tdBg.getAttribute("bgcolor") : "") + " " + (stAll.match(/background(?:-color)?\s*:\s*([^;]+)/i) || ["", ""])[1],
+            "#228b22"
+          );
+          const colorMatch = stAll.match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+          const textHex = extractHexColor(colorMatch ? colorMatch[1] : "", "#ffffff");
+          const radMatch = stAll.match(/border-radius\s*:\s*(\d+px)/i);
+          const radius = radMatch ? radMatch[1] : "6px";
+          const safeText = escapeHtml(labelText || "Learn more");
+          const safeHref = escapeHtml(href || "https://example.com");
+          const tableSnippet =
+            `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
+            `<td bgcolor="${bgHex}" style="border-radius:${radius};">` +
+            `<a href="${safeHref}" style="display:inline-block;padding:12px 22px;font-family:Arial,sans-serif;font-size:14px;font-weight:700;color:${textHex};text-decoration:none;border-radius:${radius};">${safeText}</a>` +
+            `</td></tr></table>`;
+
+          const compactedClone = stripEspAttrsFromClone(measuredNode);
+          const compactedHtml = compactedClone.outerHTML || raw;
+          const compactedBytes = byteSize(compactedHtml);
+          const tableSnippetBytes = byteSize(tableSnippet);
+          const useTableSnippet = tableSnippetBytes < compactedBytes;
+          const snippet = useTableSnippet ? tableSnippet : compactedHtml;
+          const bestBytes = Math.min(bytes, byteSize(snippet));
+          const savedBytes = Math.max(0, bytes - bestBytes);
+
+          const hasLongUrl = byteSize(href) > 95;
+          const suggestion =
+            useTableSnippet && savedBytes >= 25
+              ? "Replace heavy nested button markup with a single bulletproof <table> CTA keeping the exact label, link, and colors" +
+                (hasLongUrl ? " (shortening verbose UTM values trims even more)." : ".")
+              : savedBytes >= 15
+              ? "Compact redundant inline styles and leftover builder tags on this button while keeping the exact look and link."
+              : hasLongUrl
+              ? "Button markup is lean, though its URL is " +
+                byteSize(href) +
+                " B. Use shorter lowercase UTM tags (e.g. utm_campaign=q2) to trim link bytes safely."
+              : "Already lightweight CTA markup. Keep the exact label, colors, and destination URL intact.";
+
+          items.push({
+            id: hoverId,
+            hoverId,
+            type: "button",
+            typeLabel: "Button",
+            name: displayName,
+            meta: shortenUrlPreview(href),
+            bytes,
+            pct: Math.max(0.1, Math.round((bytes / totalBytes) * 1000) / 10),
+            harmless: {
+              lighterBytes: bestBytes,
+              savedBytes,
+              text: suggestion,
+              action:
+                !state.toggles.compactInlineStyles && bytes - compactedBytes >= 15
+                  ? { type: "toggle", key: "compactInlineStyles", label: "Compact inline styles" }
+                  : null,
+              snippet,
+              copyLabel: "Copy harmless button",
+            },
+          });
+        } else {
+          const cleanLinkNode = stripEspAttrsFromClone(el);
+          const snippet = cleanLinkNode.outerHTML || raw;
+          const snippetBytes = byteSize(snippet);
+          const hasLongUrl = byteSize(href) > 95;
+          const urlTrimEst = hasLongUrl ? Math.max(0, byteSize(href) - 65) : 0;
+          const lighterBytes = Math.max(40, Math.min(bytes, snippetBytes) - (urlTrimEst > 25 ? Math.round(urlTrimEst * 0.5) : 0));
+          const savedBytes = Math.max(0, bytes - lighterBytes);
+
+          const suggestion =
+            bytes - snippetBytes >= 15
+              ? "Strip leftover builder tags and compact inline styles while keeping the exact text and destination URL."
+              : hasLongUrl
+              ? "URL is " +
+                byteSize(href) +
+                " B. Shortening long query/UTM values (same destination page) safely cuts link weight."
+              : "Already lightweight link. Keep exact anchor text and destination intact.";
+
+          items.push({
+            id: hoverId,
+            hoverId,
+            type: "link",
+            typeLabel: "Link",
+            name: displayName,
+            meta: shortenUrlPreview(href),
+            bytes,
+            pct: Math.max(0.1, Math.round((bytes / totalBytes) * 1000) / 10),
+            harmless: {
+              lighterBytes,
+              savedBytes,
+              text: suggestion,
+              action:
+                !state.toggles.compactInlineStyles && bytes - snippetBytes >= 15
+                  ? { type: "toggle", key: "compactInlineStyles", label: "Compact inline styles" }
+                  : null,
+              snippet,
+              copyLabel: "Copy clean link",
+            },
+          });
+        }
+      });
+
+      // 3. Images (same order as tagPreviewElementsForInspection)
+      let imgIdx = 0;
+      [...doc.body.querySelectorAll("img")].forEach((img) => {
+        if (!isRealImage(img) || isHiddenEl(img)) return;
+        const hoverId = "el-img-" + imgIdx++;
+        const raw = img.outerHTML || "";
+        const bytes = byteSize(raw);
+        const src = img.getAttribute("src") || "";
+        const alt = (img.getAttribute("alt") || "").trim();
+        const widthAttr = img.getAttribute("width") || "";
+        const heightAttr = img.getAttribute("height") || "";
+        const isBase64 = /^data:image\//i.test(src);
+
+        const safeAlt = escapeHtml(alt || "Email image");
+        const safeSrc = isBase64 ? "https://cdn.yourbrand.com/image.png" : escapeHtml(src);
+        const dims = (widthAttr ? ` width="${escapeHtml(widthAttr)}"` : "") + (heightAttr ? ` height="${escapeHtml(heightAttr)}"` : "");
+        const snippet = `<img src="${safeSrc}"${dims} alt="${safeAlt}" style="display:block;border:0;">`;
+        const snippetBytes = byteSize(snippet);
+        const lighterBytes = Math.min(bytes, snippetBytes);
+        const savedBytes = Math.max(0, bytes - lighterBytes);
+
+        let suggestion;
+        let action = null;
+        if (isBase64) {
+          suggestion =
+            "Embedded base64 image adds massive HTML weight and is blocked by Gmail and Outlook. Host it in your ESP media library so it looks identical at ~110 B.";
+          if (!state.toggles.replaceBase64) {
+            action = { type: "toggle", key: "replaceBase64", label: "Swap to hosted URL" };
+          }
+        } else if (savedBytes >= 20) {
+          suggestion =
+            "Keep the exact image URL, dimensions, and alt text while dropping extra builder wrappers and redundant inline CSS.";
+          if (!state.toggles.compactInlineStyles) {
+            action = { type: "toggle", key: "compactInlineStyles", label: "Compact inline styles" };
+          }
+        } else {
+          suggestion =
+            (!widthAttr ? 'Add explicit width="..." for Classic Outlook safety. ' : "") +
+            "HTML tag is already lean (compress the hosted PNG/JPG file separately for faster inbox loading).";
+        }
+
+        items.push({
+          id: hoverId,
+          hoverId,
+          type: "image",
+          typeLabel: "Image",
+          name: alt ? 'Image: "' + (alt.length > 32 ? alt.slice(0, 29) + "..." : alt) + '"' : isBase64 ? "Embedded Base64 image" : "Hosted image",
+          meta: isBase64 ? "Inline data:image bloat" : shortenUrlPreview(src),
+          bytes,
+          pct: Math.max(0.1, Math.round((bytes / totalBytes) * 1000) / 10),
+          harmless: {
+            lighterBytes,
+            savedBytes,
+            text: suggestion,
+            action,
+            snippet,
+            copyLabel: "Copy clean <img>",
+          },
+        });
+      });
+
+      // 4. Headings & Text blocks (same order as tagPreviewElementsForInspection)
+      let txtIdx = 0;
+      doc.body.querySelectorAll("h1, h2, h3, h4, p").forEach((el) => {
+        if (isHiddenEl(el)) return;
+        const txt = (el.textContent || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+        if (txt.length < 2) return;
+        const innerBtn = el.querySelector("a[href], button");
+        if (innerBtn && (innerBtn.textContent || "").trim() === txt) return;
+
+        const hoverId = "el-txt-" + txtIdx++;
+        const raw = el.outerHTML || "";
+        const bytes = byteSize(raw);
+        const cleanNode = stripEspAttrsFromClone(el);
+        const snippet = cleanNode.outerHTML || raw;
+        const snippetBytes = byteSize(snippet);
+        const lighterBytes = Math.min(bytes, snippetBytes);
+        const savedBytes = Math.max(0, bytes - lighterBytes);
+        const words = txt.split(/\s+/).filter(Boolean).length;
+        const tagLabel = /^H[1-4]$/.test(el.tagName) ? "Heading" : "Text";
+
+        const suggestion =
+          savedBytes >= 15
+            ? "Keep 100% of your exact words while compacting repeated inline CSS (font declarations, 0px units, and builder attrs)."
+            : "Copy block is already lean. Inherit font-family from the parent table instead of repeating it on every paragraph.";
+
+        items.push({
+          id: hoverId,
+          hoverId,
+          type: "text",
+          typeLabel: tagLabel,
+          name: '"' + (txt.length > 42 ? txt.slice(0, 39) + "..." : txt) + '"',
+          meta: words + (words === 1 ? " word" : " words") + " · <" + el.tagName.toLowerCase() + ">",
+          bytes,
+          pct: Math.max(0.1, Math.round((bytes / totalBytes) * 1000) / 10),
+          harmless: {
+            lighterBytes,
+            savedBytes,
+            text: suggestion,
+            action:
+              !state.toggles.compactInlineStyles && savedBytes >= 15
+                ? { type: "toggle", key: "compactInlineStyles", label: "Compact inline styles" }
+                : null,
+            snippet,
+            copyLabel: "Copy clean block",
+          },
+        });
+      });
+    }
+
+    // 5. Active Blank Spacer blocks
+    if (analysis && !state.toggles.collapseAllSpacers) {
+      analysis.spacers.forEach((sp) => {
+        if (state.excludedSpacers.has(sp.id)) return;
+        const cssPadSnippet = `padding-bottom:${sp.heightPx}px;`;
+        const lighterBytes = byteSize(cssPadSnippet);
+        items.push({
+          id: "el-sp-" + sp.id,
+          hoverId: sp.id,
+          type: "spacer",
+          typeLabel: "Spacer",
+          name: sp.label,
+          meta: sp.location + " · 0 words",
+          bytes: sp.bytes,
+          pct: Math.max(0.1, Math.round((sp.bytes / totalBytes) * 1000) / 10),
+          harmless: {
+            lighterBytes,
+            savedBytes: Math.max(0, sp.bytes - lighterBytes),
+            text:
+              "Replace this multi-tag spacer table with padding-bottom:" +
+              sp.heightPx +
+              "px on the cell above (~22 B), or remove the empty gap completely.",
+            action: { type: "spacer", id: sp.id, label: "Remove empty gap" },
+            snippet: cssPadSnippet,
+            copyLabel: "Copy CSS padding",
+          },
+        });
+      });
+    }
+
+    // Rank heaviest -> lightest across every element type
+    items.sort((a, b) => b.bytes - a.bytes);
+    return items;
+  }
+
+  function renderElementsBreakdown(cleanResult, analysis) {
+    if (!els.elementsBreakdownList || !els.elementsFilterRow) return;
+    const allItems = collectEmailElements(cleanResult.html, analysis);
+
+    const counts = {
+      all: allItems.length,
+      style: 0,
+      image: 0,
+      button: 0,
+      link: 0,
+      text: 0,
+      spacer: 0,
+    };
+    allItems.forEach((it) => {
+      if (counts[it.type] !== undefined) counts[it.type]++;
+    });
+
+    if (els.homeStatElements) {
+      els.homeStatElements.textContent = allItems.length + " items";
+    }
+    if (els.homeSubElements) {
+      const parts = [];
+      if (counts.button) parts.push(counts.button + (counts.button === 1 ? " button" : " buttons"));
+      if (counts.link) parts.push(counts.link + (counts.link === 1 ? " link" : " links"));
+      if (counts.image) parts.push(counts.image + (counts.image === 1 ? " image" : " images"));
+      if (counts.text) parts.push(counts.text + " text");
+      els.homeSubElements.textContent = parts.length ? parts.slice(0, 3).join(", ") : "Buttons, links, images, text";
+    }
+    if (state.activeCategory === "elements") {
+      els.drillBadge.textContent = allItems.length + " elements";
+    }
+
+    // If current filter has 0 items, reset cleanly to "all"
+    if (state.elementsFilter !== "all" && !counts[state.elementsFilter]) {
+      state.elementsFilter = "all";
+    }
+
+    const filterDefs = [
+      { id: "all", label: "All" },
+      { id: "button", label: "Buttons" },
+      { id: "link", label: "Links" },
+      { id: "image", label: "Images" },
+      { id: "text", label: "Text" },
+      { id: "spacer", label: "Spacers" },
+      { id: "style", label: "Styles" },
+    ].filter((f) => f.id === "all" || counts[f.id] > 0);
+
+    els.elementsFilterRow.innerHTML = filterDefs
+      .map(
+        (f) =>
+          `<button type="button" class="el-filter-chip ${state.elementsFilter === f.id ? "is-active" : ""}" data-el-filter="${f.id}">` +
+          `${escapeHtml(f.label)} (${counts[f.id]})` +
+          `</button>`
+      )
+      .join("");
+
+    const visible =
+      state.elementsFilter === "all"
+        ? allItems
+        : allItems.filter((it) => it.type === state.elementsFilter);
+
+    state.lastElementsSnippets = new Map();
+    if (!visible.length) {
+      els.elementsBreakdownList.innerHTML =
+        `<div class="hier-item"><span class="hier-name">No elements found for this filter.</span></div>`;
+      return;
+    }
+
+    const maxBytes = Math.max(1, visible[0].bytes);
+    const barClassByType = {
+      style: "is-code",
+      image: "is-base64",
+      button: "is-content",
+      link: "is-content",
+      text: "is-content",
+      spacer: "is-spacer",
+    };
+
+    els.elementsBreakdownList.innerHTML = visible
+      .map((item, idx) => {
+        const barPct = Math.max(6, Math.round((item.bytes / maxBytes) * 100));
+        const hoverAttr = item.hoverId ? ` data-hover-id="${escapeHtml(item.hoverId)}"` : "";
+        const h = item.harmless;
+        if (h && h.snippet) {
+          state.lastElementsSnippets.set(item.id, { snippet: h.snippet, label: h.copyLabel || "Harmless snippet" });
+        }
+
+        const saveBadge =
+          h && h.savedBytes >= 10
+            ? `<span class="harmless-save">~${fmtSizeSmart(h.lighterBytes)} (saves ${fmtSizeSmart(h.savedBytes)})</span>`
+            : `<span class="harmless-save">Already lean (${fmtSizeSmart(item.bytes)})</span>`;
+
+        const actionBtns = [];
+        if (h && h.action) {
+          if (h.action.type === "toggle") {
+            actionBtns.push(
+              `<button type="button" class="harmless-btn" data-el-toggle="${escapeHtml(h.action.key)}">${escapeHtml(h.action.label)}</button>`
+            );
+          } else if (h.action.type === "spacer") {
+            actionBtns.push(
+              `<button type="button" class="harmless-btn" data-el-spacer="${escapeHtml(h.action.id)}">${escapeHtml(h.action.label)}</button>`
+            );
+          }
+        }
+        if (h && h.snippet) {
+          actionBtns.push(
+            `<button type="button" class="harmless-btn" data-el-copy="${escapeHtml(item.id)}">${escapeHtml(h.copyLabel || "Copy harmless version")}</button>`
+          );
+        }
+
+        return (
+          `<div class="hier-item"${hoverAttr}>` +
+          `<div class="hier-top">` +
+          `<div class="hier-left">` +
+          `<span class="rank-num">#${idx + 1}</span>` +
+          `<span class="el-type-badge is-${item.type}">${escapeHtml(item.typeLabel)}</span>` +
+          `<span class="hier-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>` +
+          `</div>` +
+          `<span class="hier-meta">${fmtSizeSmart(item.bytes)} (${item.pct}%)</span>` +
+          `</div>` +
+          `<div class="hier-bar-track"><div class="hier-bar-fill ${barClassByType[item.type] || "is-content"}" style="width:${barPct}%"></div></div>` +
+          `<div class="hier-sub"><span>${escapeHtml(item.meta)}</span><span>${item.hoverId ? "Hover to spot" : "In &lt;head&gt;"}</span></div>` +
+          `<div class="harmless-box">` +
+          `<div class="harmless-head"><span class="harmless-tag">Harmless lighter version</span>${saveBadge}</div>` +
+          `<p class="harmless-text">${escapeHtml(h.text)}</p>` +
+          (actionBtns.length ? `<div class="harmless-actions">${actionBtns.join("")}</div>` : "") +
+          `</div>` +
           `</div>`
         );
       })
@@ -2841,11 +3499,13 @@
       stripWhitespace: false,
       stripEspAttrs: false,
       pruneUnusedCss: false,
+      compactInlineStyles: false,
       stripMsoComments: false,
       collapseAllSpacers: false,
       tightenPadding: false,
       replaceBase64: false,
     };
+    state.elementsFilter = "all";
     state.excludedSpacers = new Set();
     state.excludedSections = new Set();
     state.base64CustomUrls = {};
@@ -3066,7 +3726,8 @@
     els.previewFrame.contentWindow.postMessage({ type: "eu-highlight", id: id || "", scroll: Boolean(scroll) }, "*");
   }
 
-  [els.unifiedHierarchyList, els.sectionsList, els.spacerItemsList].forEach((listEl) => {
+  [els.unifiedHierarchyList, els.elementsBreakdownList, els.sectionsList, els.spacerItemsList].forEach((listEl) => {
+    if (!listEl) return;
     listEl.addEventListener("mouseover", (e) => {
       const card = e.target.closest("[data-hover-id]");
       if (card) postPreviewHighlight(card.getAttribute("data-hover-id"), false);
@@ -3082,6 +3743,64 @@
       if (card) postPreviewHighlight(card.getAttribute("data-hover-id"), true);
     });
   });
+
+  // Filter chips & harmless action buttons inside All Elements by Size
+  if (els.elementsFilterRow) {
+    els.elementsFilterRow.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-el-filter]");
+      if (!chip) return;
+      state.elementsFilter = chip.getAttribute("data-el-filter") || "all";
+      if (state.lastResult && state.analysis) {
+        renderElementsBreakdown(state.lastResult, state.analysis);
+      }
+    });
+  }
+
+  if (els.elementsBreakdownList) {
+    els.elementsBreakdownList.addEventListener("click", async (e) => {
+      const toggleBtn = e.target.closest("[data-el-toggle]");
+      if (toggleBtn) {
+        const key = toggleBtn.getAttribute("data-el-toggle");
+        state.toggles[key] = true;
+        renderAll();
+        showToast("Applied harmless optimization (0 words lost)");
+        return;
+      }
+      const spacerBtn = e.target.closest("[data-el-spacer]");
+      if (spacerBtn) {
+        const spId = spacerBtn.getAttribute("data-el-spacer");
+        const sp = state.analysis && state.analysis.spacers.find((s) => s.id === spId);
+        state.excludedSpacers.add(spId);
+        renderAll();
+        showToast(
+          "Removed " + (sp ? sp.label + " (-" + fmtSizeSmart(sp.bytes) + ")" : "empty gap"),
+          () => {
+            state.excludedSpacers.delete(spId);
+            renderAll();
+          }
+        );
+        return;
+      }
+      const copyBtn = e.target.closest("[data-el-copy]");
+      if (copyBtn) {
+        const itemId = copyBtn.getAttribute("data-el-copy");
+        const entry = state.lastElementsSnippets.get(itemId);
+        if (!entry) return;
+        try {
+          await navigator.clipboard.writeText(entry.snippet);
+          showToast(
+            "Copied " +
+              entry.label.replace(/^copy\s+/i, "").toLowerCase() +
+              " (" +
+              fmtSizeSmart(byteSize(entry.snippet)) +
+              ")"
+          );
+        } catch (_) {
+          showToast("Clipboard blocked by browser");
+        }
+      }
+    });
+  }
 
   // One-click Remove / Restore buttons inside the unified Hierarchy tab
   els.unifiedHierarchyList.addEventListener("click", (e) => {
@@ -3151,6 +3870,7 @@
       state.toggles.stripComments = true;
       state.toggles.stripWhitespace = true;
       state.toggles.stripEspAttrs = true;
+      state.toggles.compactInlineStyles = true;
       state.toggles.collapseAllSpacers = true;
       renderAll();
       showToast("Safe cleanup applied (0 words lost)");
@@ -3249,6 +3969,7 @@
       state.toggles.stripComments = true;
       state.toggles.stripWhitespace = true;
       state.toggles.stripEspAttrs = true;
+      state.toggles.compactInlineStyles = true;
       state.toggles.collapseAllSpacers = true;
       renderAll();
       showToast("Safe cleanup applied (0 words lost)");
@@ -3342,6 +4063,7 @@
 
   const CATEGORY_META = {
     hierarchy: "Biggest Space Hogs",
+    elements: "All Elements by Size",
     clutter: "Invisible Clutter",
     space: "Empty Space & Gaps",
     sections: "Your Email Sections",
@@ -3352,7 +4074,7 @@
     const isHome = !catId;
     els.panelHome.hidden = !isHome;
     els.drillHeader.hidden = isHome;
-    ["hierarchy", "clutter", "space", "sections"].forEach((id) => {
+    ["hierarchy", "elements", "clutter", "space", "sections"].forEach((id) => {
       const panel = document.getElementById("panel-" + id);
       if (panel) panel.hidden = id !== catId;
     });

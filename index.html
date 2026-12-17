@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <div class="studio-shell" id="drop-zone">
@@ -102,6 +102,19 @@
                 <span class="detail-row-val" id="home-stat-hierarchy">0.0 KB</span>
               </button>
 
+              <button type="button" class="detail-row" data-open-cat="elements">
+                <div class="detail-row-left">
+                  <span class="detail-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="M4 5.5H16M4 10H13M4 14.5H10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15.5" cy="14" r="2" stroke="currentColor" stroke-width="1.4"/></svg>
+                  </span>
+                  <div class="detail-row-text">
+                    <span class="detail-row-title">All elements by size</span>
+                    <span class="detail-row-sub" id="home-sub-elements">Buttons, links, images, text</span>
+                  </div>
+                </div>
+                <span class="detail-row-val" id="home-stat-elements">0 items</span>
+              </button>
+
               <button type="button" class="detail-row" data-open-cat="clutter">
                 <div class="detail-row-left">
                   <span class="detail-icon" aria-hidden="true">
@@ -153,6 +166,12 @@
           <div class="detail-panel" id="panel-hierarchy" hidden>
             <p class="detail-hint">Ranked heaviest first. Click Remove or Hide on any item.</p>
             <div class="clean-list" id="unified-hierarchy-list"></div>
+          </div>
+
+          <div class="detail-panel" id="panel-elements" hidden>
+            <p class="detail-hint">Every button, link, image, text block, style, and spacer ranked heaviest first, with harmless lighter versions.</p>
+            <div class="el-filter-row" id="elements-filter-row" role="group" aria-label="Filter elements by type"></div>
+            <div class="clean-list" id="elements-breakdown-list"></div>
           </div>
 
           <div class="detail-panel" id="panel-clutter" hidden>
@@ -430,6 +449,6 @@
 
   <script src="sample-email.js?v=2"></script>
   <script src="tips-kb.js?v=2"></script>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
