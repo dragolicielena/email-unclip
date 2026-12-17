@@ -168,10 +168,20 @@
     uploadTrigger: document.getElementById("btn-upload-trigger"),
     pasteModal: document.getElementById("paste-modal"),
     pasteTextarea: document.getElementById("paste-textarea"),
+    confirmModal: document.getElementById("confirm-remove-modal"),
+    confirmBadge: document.getElementById("confirm-remove-badge"),
+    confirmTitle: document.getElementById("confirm-remove-title"),
+    confirmBody: document.getElementById("confirm-remove-body"),
+    confirmChips: document.getElementById("confirm-remove-chips"),
+    confirmCompliance: document.getElementById("confirm-remove-compliance"),
+    btnConfirmKeep: document.getElementById("btn-confirm-keep"),
+    btnConfirmProceed: document.getElementById("btn-confirm-proceed"),
+    btnCloseConfirm: document.getElementById("btn-close-confirm"),
     toast: document.getElementById("toast"),
   };
 
   let toastTimer = null;
+  let pendingConfirmAction = null;
 
   function byteSize(str) {
     return new Blob([str || ""]).size;
@@ -2844,11 +2854,185 @@
     if (toastMessage) showToast(toastMessage);
   }
 
+  /* ---------- Content & Important Element Deletion Warning Guard ---------- */
+
+  function inspectSectionImpact(secId) {
+    const sec = state.analysis && state.analysis.sections.find((s) => s.id === secId);
+    const doc = parseHtmlDoc(state.rawHtml || "");
+    assignDeterministicIds(doc);
+    const node = doc.querySelector('[data-eu-id="' + secId + '"]');
+
+    const textAll = node ? (node.textContent || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim() : "";
+    const words = sec ? sec.words : node ? extractVisibleWords({ body: node }).length : 0;
+    const links = node ? node.querySelectorAll("a[href]").length : 0;
+    const images = node ? [...node.querySelectorAll("img")].filter(isRealImage).length : 0;
+    const hasHeading = Boolean(node && node.querySelector("h1, h2"));
+    const hasUnsubscribe = /unsubscribe|manage preferences|opt[\s-]?out|email preferences/i.test(
+      textAll + " " + (node ? node.innerHTML : "")
+    );
+    const hasHeaderOrLogo = /header|logo/i.test(sec ? sec.label : "");
+
+    return {
+      id: secId,
+      label: sec ? sec.label : "Email section",
+      bytes: sec ? sec.bytes : node ? byteSize(node.outerHTML) : 0,
+      words,
+      links,
+      images,
+      hasHeading,
+      hasUnsubscribe,
+      hasHeaderOrLogo,
+    };
+  }
+
+  function closeConfirmWarning(runCancel) {
+    const action = pendingConfirmAction;
+    pendingConfirmAction = null;
+    els.confirmModal.hidden = true;
+    if (runCancel && action && typeof action.onCancel === "function") {
+      action.onCancel();
+    }
+  }
+
+  function openConfirmWarning(cfg) {
+    pendingConfirmAction = {
+      onProceed: cfg.onProceed,
+      onCancel: cfg.onCancel,
+    };
+    els.confirmBadge.textContent = cfg.badge || "\u26A0 Content Protection";
+    els.confirmBadge.classList.toggle("is-critical", Boolean(cfg.critical));
+    els.confirmTitle.textContent = cfg.title;
+    els.confirmBody.textContent = cfg.body;
+
+    els.confirmChips.innerHTML = (cfg.chips || [])
+      .map(
+        (chip) =>
+          `<span class="confirm-chip ${chip.danger ? "is-danger" : ""}">${escapeHtml(chip.label)}</span>`
+      )
+      .join("");
+
+    if (cfg.complianceNote) {
+      els.confirmCompliance.hidden = false;
+      els.confirmCompliance.textContent = cfg.complianceNote;
+    } else {
+      els.confirmCompliance.hidden = true;
+    }
+
+    els.btnConfirmKeep.textContent = cfg.keepLabel || "Keep in email";
+    els.btnConfirmProceed.textContent = cfg.proceedLabel || "Hide anyway";
+    els.confirmModal.hidden = false;
+    els.btnConfirmKeep.focus();
+  }
+
+  function confirmRemoveSection(secId, onCancel) {
+    const info = inspectSectionImpact(secId);
+    const chips = [];
+    if (info.words > 0) chips.push({ label: info.words + " visible words", danger: true });
+    if (info.links > 0) chips.push({ label: info.links + (info.links === 1 ? " link / CTA" : " links / CTAs"), danger: info.hasUnsubscribe });
+    if (info.images > 0) chips.push({ label: info.images + (info.images === 1 ? " image" : " images") });
+    if (info.bytes > 0) chips.push({ label: "Saves " + fmtKb(info.bytes) });
+
+    const isCritical = info.hasUnsubscribe;
+    const isImportantHero = info.hasHeading || info.hasHeaderOrLogo;
+
+    openConfirmWarning({
+      badge: isCritical
+        ? "\u26A0 Required Legal / Unsubscribe Part"
+        : isImportantHero
+        ? "\u26A0 Important Email Content"
+        : "\u26A0 Visible Email Text",
+      critical: isCritical,
+      title: isCritical
+        ? 'Hold on! "' + info.label + '" contains your Unsubscribe link.'
+        : 'Hide "' + info.label + '" from your email?',
+      body: isCritical
+        ? "Removing this block deletes your footer or unsubscribe link from the exported HTML. Keep it so subscribers can opt out cleanly."
+        : "This block contains real subscriber-facing content from your original email. Try removing invisible clutter and empty space first before hiding real text or visuals.",
+      chips,
+      complianceNote: isCritical
+        ? "Compliance warning: Sending marketing email without a working unsubscribe link violates GDPR, CAN-SPAM, and Gmail/Yahoo bulk-sender rules."
+        : "",
+      keepLabel: isCritical ? "Keep Footer & Unsubscribe" : "Keep in email",
+      proceedLabel: isCritical ? "Hide anyway (not recommended)" : "Hide section anyway",
+      onProceed: () => {
+        state.excludedSections.add(secId);
+        renderAll();
+        showToast(
+          "Hid " + info.label + " (-" + fmtKb(info.bytes) + ")",
+          () => {
+            state.excludedSections.delete(secId);
+            renderAll();
+          }
+        );
+      },
+      onCancel,
+    });
+  }
+
+  function confirmStripMsoComments(onCancel) {
+    const positiveMsoRe = /<!--\[if\s+(?!.*!mso)[^\]]*\bmso\b[^\]]*\]>[\s\S]*?<!\[endif\]-->/gi;
+    const msoCount = ((state.rawHtml || "").match(positiveMsoRe) || []).length;
+    const vmlCount = ((state.rawHtml || "").match(/<v:[a-z]+/gi) || []).length;
+    const saved = state.analysis ? Math.max(0, state.analysis.savings.stripMsoComments) : 0;
+
+    if (msoCount === 0 && vmlCount === 0) {
+      state.toggles.stripMsoComments = true;
+      renderAll();
+      return;
+    }
+
+    const chips = [
+      { label: msoCount + " Outlook fallback block(s)", danger: true },
+      ...(vmlCount > 0 ? [{ label: vmlCount + " VML button/shape tag(s)", danger: true }] : []),
+      ...(saved > 0 ? [{ label: "Saves " + fmtKb(saved) }] : []),
+    ];
+
+    openConfirmWarning({
+      badge: "\u26A0 Classic Windows Outlook Protection",
+      critical: vmlCount > 0,
+      title: "Remove Windows Outlook backup code?",
+      body:
+        "Removing MSO fallback tables or VML buttons is usually fine for B2C lists (Gmail and iPhone), but can cause buttons or multi-column layouts to break in corporate Desktop Outlook.",
+      chips,
+      complianceNote: "",
+      keepLabel: "Keep Outlook code",
+      proceedLabel: "Remove Outlook code",
+      onProceed: () => {
+        state.toggles.stripMsoComments = true;
+        renderAll();
+        showToast("Removed legacy Desktop Outlook fallback code");
+      },
+      onCancel,
+    });
+  }
+
+  els.btnConfirmKeep.addEventListener("click", () => closeConfirmWarning(true));
+  els.btnCloseConfirm.addEventListener("click", () => closeConfirmWarning(true));
+  els.confirmModal.addEventListener("click", (e) => {
+    if (e.target === els.confirmModal) closeConfirmWarning(true);
+  });
+  els.btnConfirmProceed.addEventListener("click", () => {
+    const action = pendingConfirmAction;
+    pendingConfirmAction = null;
+    els.confirmModal.hidden = true;
+    if (action && typeof action.onProceed === "function") {
+      action.onProceed();
+    }
+  });
+
   /* ---------- Event Wiring ---------- */
 
   document.addEventListener("change", (e) => {
     const toggleKey = e.target.getAttribute("data-toggle-key");
     if (toggleKey) {
+      if (toggleKey === "stripMsoComments" && e.target.checked) {
+        const inputEl = e.target;
+        inputEl.checked = false;
+        confirmStripMsoComments(() => {
+          inputEl.checked = false;
+        });
+        return;
+      }
       state.toggles[toggleKey] = e.target.checked;
       renderAll();
       return;
@@ -2864,9 +3048,16 @@
 
     const sectionId = e.target.getAttribute("data-section-id");
     if (sectionId) {
-      if (e.target.checked) state.excludedSections.delete(sectionId);
-      else state.excludedSections.add(sectionId);
-      renderAll();
+      if (e.target.checked) {
+        state.excludedSections.delete(sectionId);
+        renderAll();
+      } else {
+        const inputEl = e.target;
+        inputEl.checked = true;
+        confirmRemoveSection(sectionId, () => {
+          inputEl.checked = true;
+        });
+      }
     }
   });
 
@@ -2897,6 +3088,10 @@
     const toggleBtn = e.target.closest("[data-hier-toggle]");
     if (toggleBtn) {
       const key = toggleBtn.getAttribute("data-hier-toggle");
+      if (key === "stripMsoComments" && !state.toggles.stripMsoComments) {
+        confirmStripMsoComments();
+        return;
+      }
       state.toggles[key] = !state.toggles[key];
       renderAll();
       return;
@@ -2904,9 +3099,12 @@
     const secBtn = e.target.closest("[data-hier-section]");
     if (secBtn) {
       const id = secBtn.getAttribute("data-hier-section");
-      if (state.excludedSections.has(id)) state.excludedSections.delete(id);
-      else state.excludedSections.add(id);
-      renderAll();
+      if (state.excludedSections.has(id)) {
+        state.excludedSections.delete(id);
+        renderAll();
+      } else {
+        confirmRemoveSection(id);
+      }
     }
   });
 
@@ -2926,17 +3124,7 @@
         }
       );
     } else if (e.data.type === "eu-remove-section" && e.data.id) {
-      const id = e.data.id;
-      const sec = state.analysis && state.analysis.sections.find((s) => s.id === id);
-      state.excludedSections.add(id);
-      renderAll();
-      showToast(
-        "Hid " + (sec ? sec.label + " (-" + fmtKb(sec.bytes) + ")" : "section"),
-        () => {
-          state.excludedSections.delete(id);
-          renderAll();
-        }
-      );
+      confirmRemoveSection(e.data.id);
     }
   });
 
@@ -2967,9 +3155,7 @@
       renderAll();
       showToast("Safe cleanup applied (0 words lost)");
     } else if (mode === "outlook") {
-      state.toggles.stripMsoComments = true;
-      renderAll();
-      showToast("Removed legacy Desktop Outlook fallback code");
+      confirmStripMsoComments();
     } else if (mode === "compromise") {
       openCategory("hierarchy");
     } else if (mode === "copy") {
@@ -3269,6 +3455,10 @@
     const toggleBtn = e.target.closest("[data-comp-toggle]");
     if (toggleBtn) {
       const key = toggleBtn.getAttribute("data-comp-toggle");
+      if (key === "stripMsoComments" && !state.toggles.stripMsoComments) {
+        confirmStripMsoComments();
+        return;
+      }
       state.toggles[key] = true;
       renderAll();
       showToast("Fix applied! Email size is now " + fmtKb(byteSize(state.lastSlimHtml)));
@@ -3277,9 +3467,7 @@
     const secBtn = e.target.closest("[data-comp-section]");
     if (secBtn) {
       const secId = secBtn.getAttribute("data-comp-section");
-      state.excludedSections.add(secId);
-      renderAll();
-      showToast("Section hidden! Email size is now " + fmtKb(byteSize(state.lastSlimHtml)));
+      confirmRemoveSection(secId);
       return;
     }
     if (e.target.closest("#btn-deck-restart")) {
@@ -3293,9 +3481,13 @@
     }
   });
 
-  // Keyboard navigation inside modals (Escape closes Paste or Learning Studio)
+  // Keyboard navigation inside modals (Escape closes Confirm, Paste, or Learning Studio)
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (!els.confirmModal.hidden) {
+        closeConfirmWarning(true);
+        return;
+      }
       if (!els.pasteModal.hidden) {
         closeModal();
         return;

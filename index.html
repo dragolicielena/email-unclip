@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <div class="studio-shell" id="drop-zone">
@@ -408,10 +408,28 @@
     </div>
   </div>
 
+  <!-- Content & Important Element Deletion Warning Modal -->
+  <div class="modal-backdrop" id="confirm-remove-modal" hidden>
+    <div class="modal-card modal-confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-remove-title" aria-describedby="confirm-remove-body">
+      <div class="confirm-head">
+        <span class="confirm-badge" id="confirm-remove-badge">&#9888; Content Protection</span>
+        <button type="button" class="close-btn" id="btn-close-confirm" aria-label="Close">&times;</button>
+      </div>
+      <h2 class="confirm-title" id="confirm-remove-title">Are you sure you want to remove this content?</h2>
+      <p class="confirm-body" id="confirm-remove-body"></p>
+      <div class="confirm-chips" id="confirm-remove-chips"></div>
+      <div class="confirm-compliance" id="confirm-remove-compliance" hidden></div>
+      <div class="confirm-foot">
+        <button type="button" class="btn-modal-primary" id="btn-confirm-keep">Keep in email</button>
+        <button type="button" class="btn-modal-danger" id="btn-confirm-proceed">Hide anyway</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="sample-email.js?v=2"></script>
   <script src="tips-kb.js?v=2"></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
