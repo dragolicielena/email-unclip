@@ -2443,16 +2443,22 @@
     const pendingUrlsForMascot = countPendingBase64Placeholders();
     els.advisorCard.classList.toggle("is-safe", !stillOver && pendingUrlsForMascot === 0);
 
-    // Reactive Bear Advisor pose: thumbs up when safe & ready, phone when inspecting Mobile, laptop when working on cuts
+    // Reactive Bear Advisor pose: worried when over 102 KB, laptop when finishing a fix, phone in Mobile, thumbs up when safe
     if (els.advisorMascotImg) {
-      let bearSrc = "assets/bear-laptop.png";
-      let bearAlt = "Bear working on your email at a laptop";
-      if (!stillOver && pendingUrlsForMascot === 0) {
-        bearSrc = "assets/bear-thumbsup.png";
-        bearAlt = "Bear giving thumbs up - your email is ready to send";
+      let bearSrc = "assets/bear-worried.png";
+      let bearAlt = "Worried bear - your email is over Gmail's 102 KB limit";
+      if (stillOver) {
+        bearSrc = "assets/bear-worried.png";
+        bearAlt = "Worried bear - your email is over Gmail's 102 KB limit";
+      } else if (pendingUrlsForMascot > 0) {
+        bearSrc = "assets/bear-laptop.png";
+        bearAlt = "Bear working on your email at a laptop";
       } else if (state.rightTab === "preview" && state.viewport === "mobile") {
         bearSrc = "assets/bear-phone.png";
         bearAlt = "Bear checking your email on a smartphone";
+      } else {
+        bearSrc = "assets/bear-thumbsup.png";
+        bearAlt = "Bear giving thumbs up - your email is ready to send";
       }
       if (els.advisorMascotImg.getAttribute("src") !== bearSrc) {
         els.advisorMascotImg.setAttribute("src", bearSrc);
