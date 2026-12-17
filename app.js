@@ -75,6 +75,7 @@
     clipPill: document.getElementById("clip-status-pill"),
     unsubStatus: document.getElementById("unsub-status-text"),
     advisorCard: document.getElementById("advisor-card"),
+    advisorMascotImg: document.getElementById("advisor-mascot-img"),
     advisorPillIcon: document.getElementById("advisor-pill-icon"),
     advisorPillText: document.getElementById("advisor-pill-text"),
     advisorHeadline: document.getElementById("advisor-headline"),
@@ -2439,7 +2440,25 @@
       els.tipsFlaggedCount.textContent = String(matchedMap.size);
     }
 
-    els.advisorCard.classList.toggle("is-safe", !stillOver);
+    const pendingUrlsForMascot = countPendingBase64Placeholders();
+    els.advisorCard.classList.toggle("is-safe", !stillOver && pendingUrlsForMascot === 0);
+
+    // Reactive Bear Advisor pose: thumbs up when safe & ready, phone when inspecting Mobile, laptop when working on cuts
+    if (els.advisorMascotImg) {
+      let bearSrc = "assets/bear-laptop.png";
+      let bearAlt = "Bear working on your email at a laptop";
+      if (!stillOver && pendingUrlsForMascot === 0) {
+        bearSrc = "assets/bear-thumbsup.png";
+        bearAlt = "Bear giving thumbs up - your email is ready to send";
+      } else if (state.rightTab === "preview" && state.viewport === "mobile") {
+        bearSrc = "assets/bear-phone.png";
+        bearAlt = "Bear checking your email on a smartphone";
+      }
+      if (els.advisorMascotImg.getAttribute("src") !== bearSrc) {
+        els.advisorMascotImg.setAttribute("src", bearSrc);
+        els.advisorMascotImg.setAttribute("alt", bearAlt);
+      }
+    }
 
     if (stillOver) {
       els.advisorPillIcon.textContent = "\u26A0";
@@ -2689,7 +2708,7 @@
       els.deckFooter.hidden = true;
       els.deckStage.innerHTML =
         `<div class="deck-complete-card">` +
-        `<span class="deck-complete-icon">&#10003;</span>` +
+        `<img src="assets/bear-thumbsup.png" alt="Bear giving thumbs up" width="96" height="96" class="deck-complete-bear">` +
         `<h3>Nice work! Track finished.</h3>` +
         `<p>You learned <strong>${doneInTrack} of ${totalInDeck}</strong> rules in ${escapeHtml(els.deckTrackName.textContent)}, bringing your total mastery to <strong>${learnedCount} of ${total}</strong> email craft rules.</p>` +
         `<div class="deck-complete-actions">` +
@@ -2966,6 +2985,7 @@
     els.previewFrame.classList.add("is-desktop");
     els.previewFrame.classList.remove("is-mobile");
     setRightTab("preview");
+    updateMetricsAndPreview();
   });
 
   els.viewMobile.addEventListener("click", () => {
@@ -2973,6 +2993,7 @@
     els.previewFrame.classList.add("is-mobile");
     els.previewFrame.classList.remove("is-desktop");
     setRightTab("preview");
+    updateMetricsAndPreview();
   });
 
   els.btnTestIt.addEventListener("click", () => {

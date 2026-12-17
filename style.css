@@ -158,23 +158,35 @@ html, body {
 
 .advisor-portrait-wrap {
   position: relative;
-  width: 148px;
-  height: 148px;
+  width: 154px;
+  height: 154px;
   margin-bottom: 16px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 3.5px solid #F3C24F;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(26, 43, 30, 0.06);
+  transition: border-color 0.2s ease;
+}
+
+.advisor-hero.is-safe .advisor-portrait-wrap {
+  border-color: #9CE0BE;
 }
 
 .advisor-img {
-  width: 148px;
-  height: 148px;
+  width: 136px;
+  height: 136px;
   border-radius: 50%;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .advisor-status-dot {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  right: 6px;
+  bottom: 6px;
   width: 24px;
   height: 24px;
   border-radius: 50%;
@@ -1419,6 +1431,21 @@ html, body {
 .learn-featured.is-all-clear {
   background: #F1FBF6;
   border-color: #C4ECD8;
+}
+
+.learn-featured-bear {
+  width: 76px;
+  height: 76px;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
+
+.deck-complete-bear {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  display: block;
 }
 
 .learn-featured-left {
