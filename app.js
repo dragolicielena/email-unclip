@@ -2445,11 +2445,11 @@
 
     // Reactive Bear Advisor pose: worried when over 102 KB, laptop when finishing a fix, phone in Mobile, thumbs up when safe
     if (els.advisorMascotImg) {
-      let bearSrc = "assets/bear-worried.png";
-      let bearAlt = "Worried bear - your email is over Gmail's 102 KB limit";
+      let bearSrc = "assets/bear-worried.png?v=3";
+      let bearAlt = "Worried bear holding an overweight scale - your email is over Gmail's 102 KB limit";
       if (stillOver) {
-        bearSrc = "assets/bear-worried.png";
-        bearAlt = "Worried bear - your email is over Gmail's 102 KB limit";
+        bearSrc = "assets/bear-worried.png?v=3";
+        bearAlt = "Worried bear holding an overweight scale - your email is over Gmail's 102 KB limit";
       } else if (pendingUrlsForMascot > 0) {
         bearSrc = "assets/bear-laptop.png";
         bearAlt = "Bear working on your email at a laptop";
