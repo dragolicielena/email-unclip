@@ -2,7 +2,7 @@
 
 **Every tool tells you your email is over Gmail's 102 KB clip limit. `email-unclip` shows you the exact hierarchy of what takes the most space, lets you trim invisible clutter and empty gaps with 0 words lost, and lets you test how Gmail and Classic Windows Outlook actually see your email after making the cuts.**
 
-Live app: **https://kannaary.github.io/email-unclip/**
+Live app: **https://dragolicielena.github.io/email-unclip/**
 
 ---
 
@@ -29,4 +29,4 @@ Open `index.html` directly in any modern browser or serve the directory locally:
 python3 -m http.server 8770
 ```
 
-Built by [Elena Ariadna Dragolici](https://kannaary.github.io) · Open-source under MIT.
+Built by [Elena Ariadna Dragolici](https://dragolicielena.github.io) · Open-source under MIT.
