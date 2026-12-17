@@ -1402,6 +1402,18 @@ window.EMAIL_TIPS_LIBRARY = [
   }
 ];
 
+/* Exact set of tip IDs that runEmailTipsAudit actually inspects from raw HTML */
+window.EMAIL_TIPS_AUTO_CHECKED_IDS = new Set([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 17, 20,
+  26, 28, 33, 36, 42, 44,
+  51, 56, 63, 65, 72,
+  77, 79, 84, 95, 99,
+  104, 105, 109, 110, 112, 113,
+  126, 127, 130,
+  151, 152, 153, 154, 156, 161, 175,
+  176, 187,
+]);
+
 /* Real-time 45+ Automated Email HTML Detectors mapped directly to the 200-Tip Library */
 window.runEmailTipsAudit = function runEmailTipsAudit(cleanHtml, analysis, toggles, excludedSpacers, excludedSections) {
   const parser = new DOMParser();

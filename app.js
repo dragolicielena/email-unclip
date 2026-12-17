@@ -32,12 +32,14 @@
     },
     excludedSpacers: new Set(),
     excludedSections: new Set(),
+    base64CustomUrls: {},
     highlightNegativeSpace: true,
-    showCompromiseManual: false,
     activeCategory: null, // null = Home Big Cards | "hierarchy" | "clutter" | "space" | "sections"
     viewport: "desktop",
     rightTab: "preview", // "preview" | "test"
     testMode: "gmail", // "gmail" | "outlook" | "compare"
+    compareMode: "split", // "split" | "flip"
+    flipSide: "clean", // "orig" | "clean"
     lastSlimHtml: "",
     lastResult: null,
     lastMatchedTips: new Map(),
@@ -148,6 +150,14 @@
     testPreviewNote: document.getElementById("test-preview-note"),
     testClientFrame: document.getElementById("test-client-frame"),
     testCompareWrap: document.getElementById("test-compare-wrap"),
+    testCompareGrid: document.getElementById("test-compare-grid"),
+    compareColOrig: document.getElementById("compare-col-orig"),
+    compareColClean: document.getElementById("compare-col-clean"),
+    btnCompareSplit: document.getElementById("btn-compare-split"),
+    btnCompareFlip: document.getElementById("btn-compare-flip"),
+    compareFlipPicker: document.getElementById("compare-flip-picker"),
+    btnFlipOrig: document.getElementById("btn-flip-orig"),
+    btnFlipClean: document.getElementById("btn-flip-clean"),
     testCompareOrig: document.getElementById("test-compare-orig"),
     testCompareClean: document.getElementById("test-compare-clean"),
     compareOrigMeta: document.getElementById("compare-orig-meta"),
@@ -821,11 +831,17 @@
 
     let html = serializeDoc(doc, rawHtml);
 
-    // 7. Replace embedded base64 data:image blobs
+    // 7. Replace embedded base64 data:image blobs (use real user-provided URL when set, otherwise explicit placeholder)
     if (o.replaceBase64) {
       let b64Idx = 1;
+      const customMap = o.base64CustomUrls || {};
       html = html.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/g, () => {
-        return "https://your-cdn.com/hosted-email-asset-" + b64Idx++ + ".png";
+        const idx = b64Idx++;
+        const custom = String(customMap[idx] || "").trim();
+        if (/^https?:\/\/\S+$/i.test(custom)) {
+          return custom;
+        }
+        return "REPLACE_WITH_HOSTED_IMAGE_URL_" + idx + ".png";
       });
     }
 
@@ -1024,6 +1040,16 @@
     }
   }
 
+  function countPendingBase64Placeholders() {
+    if (!state.toggles.replaceBase64 || !state.analysis || !state.analysis.base64Count) return 0;
+    let pending = 0;
+    for (let i = 1; i <= state.analysis.base64Count; i++) {
+      const val = String(state.base64CustomUrls[i] || "").trim();
+      if (!/^https?:\/\/\S+$/i.test(val)) pending++;
+    }
+    return pending;
+  }
+
   function renderBase64Controls(a) {
     if (a.base64Count === 0) {
       els.base64Card.hidden = true;
@@ -1032,17 +1058,37 @@
     els.base64Card.hidden = false;
     els.layerBase64Kb.textContent = fmtKb(a.base64Bytes);
     const checked = state.toggles.replaceBase64;
+    const pending = countPendingBase64Placeholders();
+    let inputsHtml = "";
+    if (checked) {
+      const rows = [];
+      for (let i = 1; i <= a.base64Count; i++) {
+        const val = state.base64CustomUrls[i] || "";
+        rows.push(
+          `<label class="base64-url-label">` +
+            `<span>Hosted URL for image #${i}</span>` +
+            `<input type="url" class="base64-url-input" data-b64-url-idx="${i}" value="${escapeHtml(val)}" placeholder="https://cdn.yourbrand.com/logo.png">` +
+            `</label>`
+        );
+      }
+      inputsHtml =
+        `<div class="base64-url-list">${rows.join("")}</div>` +
+        (pending > 0
+          ? `<p class="base64-warn-note">Paste your real hosted image URL above before sending (${pending} placeholder left).</p>`
+          : "");
+    }
     els.base64List.innerHTML =
       `<label class="toggle-row ${checked ? "is-checked" : ""}">` +
       `<div class="toggle-left">` +
       `<input type="checkbox" data-toggle-key="replaceBase64" ${checked ? "checked" : ""}>` +
       `<div>` +
       `<span class="toggle-title">Swap ${a.base64Count} pasted image(s) for a hosted image link</span>` +
-      `<span class="toggle-desc">Images pasted directly inside HTML add huge weight and are often blocked by Gmail. Host them in your ESP media library instead.</span>` +
+      `<span class="toggle-desc">Images pasted directly inside HTML add huge weight and are blocked by Gmail and Outlook. Host them in your ESP media library instead.</span>` +
       `</div>` +
       `</div>` +
       `<span class="savings-tag">-${fmtKb(Math.max(0, a.savings.replaceBase64))}</span>` +
-      `</label>`;
+      `</label>` +
+      inputsHtml;
   }
 
   function renderSectionHierarchy(a) {
@@ -1211,6 +1257,7 @@
     const opts = Object.assign({}, state.toggles, {
       excludedSpacers: state.excludedSpacers,
       excludedSections: state.excludedSections,
+      base64CustomUrls: state.base64CustomUrls,
     });
 
     const cleanResult = applyTransformations(state.rawHtml, opts, false);
@@ -1837,15 +1884,20 @@
   }
 
   function buildGmailSimulatedHtml(cleanHtml, audit) {
-    let html = cleanHtml || "";
+    // 1. Real Gmail order: enforce exact 102 KB (104,448 byte) raw HTML clip line FIRST
+    // (because <style> and base64 bytes DO count toward Gmail's 102 KB clip cutoff!)
+    const sliced = sliceByUtf8Bytes(cleanHtml || "", GMAIL_CLIP_BYTES);
+    let html = sliced.text;
 
-    // 1. Gmail drops <style> blocks when total <style> exceeds 16 KB
+    // 2. Gmail drops <style> blocks when total <style> exceeds 16 KB
     const droppedStyle = audit.styleBytes > GMAIL_STYLE_LIMIT_BYTES;
     if (droppedStyle) {
       html = html.replace(/<style\b[\s\S]*?<\/style>/gi, "");
+      // Also strip a truncated unclosed <style> if the 102 KB cut landed inside <head><style>
+      html = html.replace(/<style\b[\s\S]*$/i, "");
     }
 
-    // 2. Gmail strips inline <svg> and data:image base64
+    // 3. Gmail strips inline <svg> and data:image base64
     html = html.replace(
       /<svg\b[\s\S]*?<\/svg>/gi,
       '<span style="display:inline-block;padding:6px 10px;border:1px dashed #DF4B4B;border-radius:6px;background:#FDECEC;color:#B92C2C;font-family:Arial,sans-serif;font-size:11px;">[SVG blocked by Gmail]</span>'
@@ -1855,10 +1907,8 @@
       '<span style="display:inline-block;padding:8px 12px;border:1px dashed #DF4B4B;border-radius:6px;background:#FDECEC;color:#B92C2C;font-family:Arial,sans-serif;font-size:11px;">[Base64 image blocked by Gmail]</span>'
     );
 
-    // 3. Enforce exact 102 KB (104,448 byte) clip line
-    const sliced = sliceByUtf8Bytes(html, GMAIL_CLIP_BYTES);
-    const clipBanner =
-      '<div style="margin:24px auto 16px auto;max-width:600px;padding:14px 16px;border-top:1px solid #DADCE0;background:#F8F9FA;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5F6368;">' +
+    const clipBannerHtml =
+      '<div style="clear:both;margin:24px auto 16px auto;max-width:600px;padding:14px 16px;border-top:1px solid #DADCE0;background:#F8F9FA;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5F6368;">' +
       '<span style="font-weight:700;color:#B92C2C;">[Message clipped]</span> &nbsp;' +
       '<span style="color:#1A73E8;text-decoration:underline;">View entire message</span>' +
       '<div style="margin-top:4px;font-size:11.5px;color:#6B7280;">Gmail stopped rendering right here at byte 104,448 (102 KB). Everything below this line is hidden.</div>' +
@@ -1869,11 +1919,16 @@
       if (!/<body\b/i.test(sliced.text)) {
         return (
           '<!DOCTYPE html><html><body style="margin:0;padding:28px;font-family:Arial,sans-serif;background:#FFFFFF;color:#1A2B1E;">' +
-          clipBanner +
+          clipBannerHtml +
           "</body></html>"
         );
       }
-      return sliced.text + clipBanner + "</body></html>";
+      // Parse through DOMParser to auto-close any truncated <table>/<tr>/<td> tags cleanly before appending the clip banner
+      const clippedDoc = parseHtmlDoc(html);
+      if (clippedDoc.body) {
+        clippedDoc.body.insertAdjacentHTML("beforeend", clipBannerHtml);
+      }
+      return serializeDoc(clippedDoc, cleanHtml || "");
     }
 
     return html;
@@ -2053,6 +2108,17 @@
     }
   }
 
+  function buildCompareFrameHtml(rawHtml, scaled) {
+    const html = rawHtml || "";
+    if (!scaled) return html;
+    const fitCss =
+      '<style id="__eu_compare_fit__">html { zoom: 0.61; } body { overflow-x: hidden; }</style>';
+    if (/<\/head>/i.test(html)) {
+      return html.replace(/<\/head>/i, fitCss + "\n</head>");
+    }
+    return fitCss + html;
+  }
+
   function renderTestLab() {
     if (!state.analysis || !state.lastSlimHtml) return;
     const audit = runClientCompatibilityAudit(state.rawHtml, state.lastSlimHtml);
@@ -2138,8 +2204,24 @@
       els.compareOrigMeta.textContent = fmtKb(audit.origBytes);
       els.compareCleanMeta.textContent =
         fmtKb(audit.cleanBytes) + (savedBytes > 0 ? " (-" + pctSaved + "%)" : "");
-      setIframeHtml("testCompareOrig", state.rawHtml);
-      setIframeHtml("testCompareClean", state.lastSlimHtml);
+
+      const isFlip = state.compareMode === "flip";
+      els.btnCompareSplit.classList.toggle("is-active", !isFlip);
+      els.btnCompareFlip.classList.toggle("is-active", isFlip);
+      els.compareFlipPicker.hidden = !isFlip;
+      els.testCompareGrid.classList.toggle("is-flip", isFlip);
+      els.btnFlipOrig.classList.toggle("is-active", state.flipSide === "orig");
+      els.btnFlipClean.classList.toggle("is-active", state.flipSide === "clean");
+
+      els.compareColOrig.hidden = isFlip && state.flipSide !== "orig";
+      els.compareColClean.hidden = isFlip && state.flipSide !== "clean";
+
+      if (!els.compareColOrig.hidden) {
+        setIframeHtml("testCompareOrig", buildCompareFrameHtml(state.rawHtml, !isFlip));
+      }
+      if (!els.compareColClean.hidden) {
+        setIframeHtml("testCompareClean", buildCompareFrameHtml(state.lastSlimHtml, !isFlip));
+      }
     }
   }
 
@@ -2335,133 +2417,6 @@
       .join("");
   }
 
-  /* ---------- Smart Compromise Advisor (when little or no safe clutter remains) ---------- */
-
-  function buildCompromiseTips(cleanResult, a) {
-    const doc = parseHtmlDoc(cleanResult.html);
-    const tips = [];
-    const curr = cleanResult.bytes;
-    const overBytes = Math.max(0, curr - GMAIL_CLIP_BYTES);
-
-    // 1. Check if Old Outlook backup code is still untouched and significant
-    if (!state.toggles.stripMsoComments && a.savings.stripMsoComments >= 3072) {
-      tips.push({
-        title: "Check if your audience uses old Desktop Outlook",
-        impact: "Saves " + fmtKb(a.savings.stripMsoComments),
-        body:
-          "Your email still carries " +
-          fmtKb(a.savings.stripMsoComments) +
-          " of legacy Windows Outlook fallback code. Check your ESP device report: if Desktop Outlook is under 10% of opens, skipping it fixes Gmail clipping immediately.",
-        actionAttr: 'data-comp-toggle="stripMsoComments"',
-        actionLabel: "Try skipping old Outlook",
-      });
-    }
-
-    // 2. Check embedded Base64 images if still untouched
-    if (!state.toggles.replaceBase64 && a.base64Count > 0 && a.savings.replaceBase64 >= 2048) {
-      tips.push({
-        title: "Host pasted images instead of embedding them",
-        impact: "Saves " + fmtKb(a.savings.replaceBase64),
-        body:
-          "You have " +
-          a.base64Count +
-          " image(s) pasted directly into the HTML. Uploading them to your ESP media library saves " +
-          fmtKb(a.savings.replaceBase64) +
-          " with zero visual compromise.",
-        actionAttr: 'data-comp-toggle="replaceBase64"',
-        actionLabel: "Preview hosted swap",
-      });
-    }
-
-    // 3. Identify heaviest optional content section (skip Header and Footer/Unsubscribe)
-    const trimmableSections = a.sections.filter(
-      (sec) =>
-        !state.excludedSections.has(sec.id) &&
-        !/header|logo|footer|unsubscribe/i.test(sec.label)
-    );
-    if (trimmableSections.length) {
-      const heaviest = trimmableSections[0];
-      const projected = Math.max(0, curr - heaviest.bytes);
-      tips.push({
-        title: "Turn your heaviest section into a 1-line link",
-        impact: "Saves " + fmtKb(heaviest.bytes),
-        body:
-          '"' +
-          heaviest.label +
-          '" alone takes ' +
-          fmtKb(heaviest.bytes) +
-          ". Linking out to a landing page or capping items in this block brings you to ~" +
-          fmtKb(projected) +
-          (projected <= GMAIL_CLIP_BYTES ? " (safely under 102 KB)." : "."),
-        actionAttr: 'data-comp-section="' + heaviest.id + '"',
-        actionLabel: "Preview hiding this section",
-      });
-    }
-
-    // 4. Nested table count (multi-column grids bloat HTML fast)
-    const tableCount = doc.querySelectorAll("table").length;
-    if (tableCount >= 18) {
-      tips.push({
-        title: "Switch multi-column grids to a 1-column stack",
-        impact: tableCount + " nested tables",
-        body:
-          "This template uses " +
-          tableCount +
-          " nested layout tables. Converting 2- or 3-column card rows into a clean single-column stack in Stripo/Klaviyo/HubSpot typically trims 10 to 20 KB without dropping products.",
-      });
-    }
-
-    // 5. Repeated inline style weight
-    let inlineStyleBytes = 0;
-    doc.querySelectorAll("[style]").forEach((el) => {
-      inlineStyleBytes += byteSize(el.getAttribute("style") || "");
-    });
-    if (inlineStyleBytes >= 10240) {
-      tips.push({
-        title: "Simplify repeated card borders, shadows & custom fonts",
-        impact: fmtKb(inlineStyleBytes) + " inline styles",
-        body:
-          "Repeated inline style attributes alone account for " +
-          fmtKb(inlineStyleBytes) +
-          ". Using fewer font-size variations and cleaner flat cards cuts builder CSS bloat dramatically.",
-      });
-    }
-
-    // 6. Link & UTM duplication check
-    const links = [...doc.querySelectorAll("a[href]")];
-    const hrefBytes = links.reduce((sum, l) => sum + byteSize(l.getAttribute("href") || ""), 0);
-    if (links.length >= 16 && hrefBytes >= 2048) {
-      tips.push({
-        title: "Use 1 link per card instead of linking image + title + button",
-        impact: links.length + " links (" + fmtKb(hrefBytes) + ")",
-        body:
-          "Each card often repeats the same long UTM URL 3 times. Keep the link on the CTA button (and shorten campaign UTM names) to trim link markup cleanly.",
-      });
-    }
-
-    // 7. Long copy / newsletter split suggestion
-    if (cleanResult.words >= 450) {
-      tips.push({
-        title: "Tease long sections instead of pasting full articles",
-        impact: cleanResult.words + " words",
-        body:
-          "Keep the top hero + 2 key takeaways inside the email and turn secondary stories into 1-sentence teasers linking to your site (also improves click-through rate).",
-      });
-    }
-
-    // Always provide a practical fallback if email is very short/unusual
-    if (!tips.length) {
-      tips.push({
-        title: "Split into two focused sends or link to a web hub",
-        impact: overBytes > 0 ? "Need -" + fmtKb(overBytes) : "Keep it crisp",
-        body:
-          "Your HTML is already super lean. To shrink further, cap product/article lists to 3 to 4 highlights and send readers to a clean landing page for the rest.",
-      });
-    }
-
-    return tips.slice(0, 4);
-  }
-
   function renderAdvisorPanel(cleanResult, a, remainingCodeFat, remainingSpace, remainingMso) {
     const curr = cleanResult.bytes;
     const stillOver = curr > GMAIL_CLIP_BYTES;
@@ -2507,14 +2462,24 @@
         els.advisorCaption.textContent = "Open your heaviest blocks or tailored 200-tip compromises";
       }
     } else {
+      const pendingUrls = countPendingBase64Placeholders();
+      const unsubIdx = cleanResult.html.toLowerCase().indexOf("unsubscribe");
+      const unsubPart = unsubIdx === -1 ? "No unsubscribe link found" : "Unsubscribe protected";
+
       els.advisorPillIcon.textContent = "\u2713";
       els.advisorPillText.textContent = "Safely " + fmtKb(diffBytes) + " under Gmail's 102 KB limit.";
-      els.advisorHeadline.innerHTML = "Your email is ready<br>to send safely.";
+      els.advisorHeadline.innerHTML =
+        pendingUrls > 0
+          ? "Under 102 KB. Add your<br>hosted image URL."
+          : "Your email is ready<br>to send safely.";
       els.advisorBtnText.textContent = "Copy Clean HTML (" + fmtKb(curr) + ")";
       els.btnAdvisorMain.setAttribute("data-advisor-mode", "copy");
       els.advisorCaption.textContent =
-        (wordsRemoved === 0 ? "All copy intact (0 words lost)" : wordsRemoved + " words hidden") +
-        " · Unsubscribe protected";
+        pendingUrls > 0
+          ? pendingUrls + " placeholder image URL left to replace in Invisible clutter"
+          : (wordsRemoved === 0 ? "All copy intact (0 words lost)" : wordsRemoved + " words hidden") +
+            " · " +
+            unsubPart;
     }
 
     if (els.tipsModal && !els.tipsModal.hidden) {
@@ -2748,9 +2713,14 @@
 
     const split = splitLessonBody(tip.body);
 
+    const autoChecked =
+      window.EMAIL_TIPS_AUTO_CHECKED_IDS instanceof Set && window.EMAIL_TIPS_AUTO_CHECKED_IDS.has(tip.id);
+
     const statusBadge = hit
       ? `<span class="lesson-status-pill is-flagged">Spotted in your email · ${escapeHtml(hit.impact)}</span>`
-      : `<span class="lesson-status-pill is-clean">&#10003; Clean in your current email</span>`;
+      : autoChecked
+      ? `<span class="lesson-status-pill is-clean">&#10003; Passed in your HTML</span>`
+      : `<span class="lesson-status-pill is-manual">Manual check · Best practice</span>`;
 
     const blocks = [];
     if (split.how) {
@@ -2843,6 +2813,7 @@
     };
     state.excludedSpacers = new Set();
     state.excludedSections = new Set();
+    state.base64CustomUrls = {};
     state.analysis = analyzeEmail(html);
     renderAll();
     if (toastMessage) showToast(toastMessage);
@@ -2944,6 +2915,21 @@
     }
   });
 
+  async function copyCleanHtmlWithGuard() {
+    const pending = countPendingBase64Placeholders();
+    try {
+      await navigator.clipboard.writeText(state.lastSlimHtml);
+      const sizeStr = fmtKb(byteSize(state.lastSlimHtml));
+      showToast(
+        pending > 0
+          ? "Copied (" + sizeStr + ") - replace " + pending + " placeholder image URL before sending"
+          : "Copied clean HTML (" + sizeStr + ")"
+      );
+    } catch (_) {
+      showToast("Clipboard blocked. Use Download instead.");
+    }
+  }
+
   // Main Green Advisor Action Button
   els.btnAdvisorMain.addEventListener("click", async () => {
     const mode = els.btnAdvisorMain.getAttribute("data-advisor-mode");
@@ -2962,12 +2948,7 @@
     } else if (mode === "compromise") {
       openCategory("hierarchy");
     } else if (mode === "copy") {
-      try {
-        await navigator.clipboard.writeText(state.lastSlimHtml);
-        showToast("Copied clean HTML (" + fmtKb(byteSize(state.lastSlimHtml)) + ")");
-      } catch (_) {
-        showToast("Clipboard blocked. Use Download instead.");
-      }
+      await copyCleanHtmlWithGuard();
     }
   });
 
@@ -3009,6 +2990,43 @@
     });
   });
 
+  els.btnCompareSplit.addEventListener("click", () => {
+    state.compareMode = "split";
+    renderTestLab();
+  });
+
+  els.btnCompareFlip.addEventListener("click", () => {
+    state.compareMode = "flip";
+    renderTestLab();
+  });
+
+  els.btnFlipOrig.addEventListener("click", () => {
+    state.flipSide = "orig";
+    renderTestLab();
+  });
+
+  els.btnFlipClean.addEventListener("click", () => {
+    state.flipSide = "clean";
+    renderTestLab();
+  });
+
+  // Live Base64 custom hosted URL input (keeps focus while updating preview & advisor live)
+  els.base64List.addEventListener("input", (e) => {
+    const idx = e.target.getAttribute("data-b64-url-idx");
+    if (!idx) return;
+    state.base64CustomUrls[idx] = e.target.value;
+    const pending = countPendingBase64Placeholders();
+    const noteEl = els.base64List.querySelector(".base64-warn-note");
+    if (noteEl) {
+      noteEl.hidden = pending === 0;
+      if (pending > 0) {
+        noteEl.textContent =
+          "Paste your real hosted image URL above before sending (" + pending + " placeholder left).";
+      }
+    }
+    updateMetricsAndPreview();
+  });
+
   els.testChecksCard.addEventListener("click", (e) => {
     const fixBtn = e.target.closest("[data-test-fix]");
     if (!fixBtn) return;
@@ -3032,21 +3050,16 @@
     } else if (action === "replace-base64") {
       state.toggles.replaceBase64 = true;
       renderAll();
-      showToast("Swapped pasted base64 images to hosted placeholder URLs");
+      openCategory("clutter");
+      showToast("Swapped base64 image - paste your real hosted URL in Invisible clutter");
     }
   });
 
   // Export buttons
-  document.getElementById("btn-copy-html").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(state.lastSlimHtml);
-      showToast("Copied slimmed HTML (" + fmtKb(byteSize(state.lastSlimHtml)) + ")");
-    } catch (_) {
-      showToast("Clipboard blocked. Use Download .html instead.");
-    }
-  });
+  document.getElementById("btn-copy-html").addEventListener("click", copyCleanHtmlWithGuard);
 
   document.getElementById("btn-download-html").addEventListener("click", () => {
+    const pending = countPendingBase64Placeholders();
     const blob = new Blob([state.lastSlimHtml], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -3054,7 +3067,11 @@
     a.download = "email-slimmed.html";
     a.click();
     URL.revokeObjectURL(url);
-    showToast("Downloaded email-slimmed.html");
+    showToast(
+      pending > 0
+        ? "Downloaded - replace " + pending + " placeholder image URL before sending"
+        : "Downloaded email-slimmed.html"
+    );
   });
 
   // Load sample & Paste modal
@@ -3075,6 +3092,9 @@
   document.getElementById("btn-open-paste").addEventListener("click", openModal);
   document.getElementById("btn-close-modal").addEventListener("click", closeModal);
   document.getElementById("btn-cancel-modal").addEventListener("click", closeModal);
+  els.pasteModal.addEventListener("click", (e) => {
+    if (e.target === els.pasteModal) closeModal();
+  });
   document.getElementById("btn-paste-sample").addEventListener("click", () => {
     els.pasteTextarea.value = window.EMAIL_UNCLIP_SAMPLE;
   });
@@ -3091,9 +3111,18 @@
   // Drag-and-drop file upload
   function handleFile(file) {
     if (!file) return;
+    if (file.size === 0) {
+      showToast("That file is empty - upload a non-empty .html email");
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
-      loadHtml(String(reader.result || ""), "Loaded " + file.name);
+      const content = String(reader.result || "").trim();
+      if (content.length < 20) {
+        showToast("File looks empty or too short to be an HTML email");
+        return;
+      }
+      loadHtml(content, "Loaded " + file.name);
     };
     reader.readAsText(file);
   }
@@ -3237,13 +3266,19 @@
     }
   });
 
-  // Keyboard navigation inside the Learning Studio
+  // Keyboard navigation inside modals (Escape closes Paste or Learning Studio)
   document.addEventListener("keydown", (e) => {
-    if (els.tipsModal.hidden) return;
     if (e.key === "Escape") {
-      els.tipsModal.hidden = true;
-      return;
+      if (!els.pasteModal.hidden) {
+        closeModal();
+        return;
+      }
+      if (!els.tipsModal.hidden) {
+        els.tipsModal.hidden = true;
+        return;
+      }
     }
+    if (els.tipsModal.hidden) return;
     if (state.learnView !== "deck" || document.activeElement === els.tipsSearchInput) return;
     if (e.key === "ArrowLeft" && state.learnIndex > 0) {
       state.learnIndex--;

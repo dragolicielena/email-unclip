@@ -263,30 +263,42 @@
           </div>
 
           <!-- Before / After Comparison View -->
-          <div class="test-compare-wrap" id="test-compare-wrap" hidden>
-            <div class="compare-col">
-              <div class="test-preview-bar">
-                <span class="test-preview-label">Original</span>
-                <span class="test-preview-note" id="compare-orig-meta">0.0 KB</span>
+          <div class="test-compare-section" id="test-compare-wrap" hidden>
+            <div class="compare-toolbar">
+              <div class="seg-group" role="group" aria-label="Comparison view mode">
+                <button type="button" class="seg-btn is-active" id="btn-compare-split">Side-by-Side (fit)</button>
+                <button type="button" class="seg-btn" id="btn-compare-flip">Full-Size Flip</button>
               </div>
-              <iframe
-                id="test-compare-orig"
-                class="test-frame is-compare"
-                title="Original untouched email preview"
-                sandbox=""
-              ></iframe>
+              <div class="seg-group" id="compare-flip-picker" role="group" aria-label="Flip between original and cleaned" hidden>
+                <button type="button" class="seg-btn" id="btn-flip-orig">Original</button>
+                <button type="button" class="seg-btn is-active" id="btn-flip-clean">After your cuts</button>
+              </div>
             </div>
-            <div class="compare-col">
-              <div class="test-preview-bar">
-                <span class="test-preview-label">After your cuts</span>
-                <span class="test-preview-note" id="compare-clean-meta">0.0 KB</span>
+            <div class="test-compare-grid" id="test-compare-grid">
+              <div class="compare-col" id="compare-col-orig">
+                <div class="test-preview-bar">
+                  <span class="test-preview-label">Original</span>
+                  <span class="test-preview-note" id="compare-orig-meta">0.0 KB</span>
+                </div>
+                <iframe
+                  id="test-compare-orig"
+                  class="test-frame is-compare"
+                  title="Original untouched email preview"
+                  sandbox=""
+                ></iframe>
               </div>
-              <iframe
-                id="test-compare-clean"
-                class="test-frame is-compare"
-                title="Cleaned email preview after cuts"
-                sandbox=""
-              ></iframe>
+              <div class="compare-col" id="compare-col-clean">
+                <div class="test-preview-bar">
+                  <span class="test-preview-label">After your cuts</span>
+                  <span class="test-preview-note" id="compare-clean-meta">0.0 KB</span>
+                </div>
+                <iframe
+                  id="test-compare-clean"
+                  class="test-frame is-compare"
+                  title="Cleaned email preview after cuts"
+                  sandbox=""
+                ></iframe>
+              </div>
             </div>
           </div>
         </div>
