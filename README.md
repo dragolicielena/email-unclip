@@ -1,32 +1,46 @@
 # email-unclip
 
-**Every tool tells you your email is over Gmail's 102 KB clip limit. `email-unclip` shows you the exact hierarchy of what takes the most space, lets you trim invisible clutter and empty gaps with 0 words lost, and lets you test how Gmail and Classic Windows Outlook actually see your email after making the cuts.**
+**Live app:** https://dragolicielena.github.io/email-unclip/
 
-Live app: **https://dragolicielena.github.io/email-unclip/**
+Static, 100% browser-local HTML email weight inspector and safe source optimizer. Upload UTF-8 HTML (up to 5 MB), paste HTML, or click **Load example** to inspect where every byte goes, avoid Gmail's 102 KiB clipping limit, and review client compatibility without uploading your campaigns to any server.
 
----
+Remote images are blocked by default (so inspecting a campaign never fires open-tracking pixels) and can be enabled explicitly with a toggle.
 
-## Why I Built This
-Drag-and-drop email builders (Stripo, Klaviyo, HubSpot, Brevo, Mailchimp) routinely export 110 KB to 170 KB HTML files packed with unused `<style>` rules, leftover editor attributes (`esd-*`, `data-hs-*`, `data-testid`), hidden builder comments, and empty nested spacer tables. When Gmail clips an email at **102 KB (104,448 bytes)**, it hides the bottom of your campaign, your tracking pixel, and your unsubscribe link.
+## What it does
+- **Exact UTF-8 byte accounting (`Weight`):** Non-overlapping byte categories that sum to the exact loaded HTML file size, with an 85 KiB working target to leave headroom for ESP click-tracking links below Gmail's 102 KiB reference limit.
+- **Conservative, guarded source edits (`Optimize`):** Offers explicit, selectable candidate groups (recognized builder audit notes, unused builder-prefixed CSS selectors, candidate editor metadata, exact adjacent duplicate inline declarations, and optional final-export prose comments). Nothing applies automatically, and a runtime `protectedSignature` guard blocks any edit that alters visible copy, tag structure, non-editor attributes, or Outlook conditional comments.
+- **Element & DOM hierarchy (`Elements`):** Switch between an expandable parent-child **Tree** (own vs. total inclusive bytes) and **Ranked** view. Click any visible element in the preview to inspect it, or click **Locate** to highlight it.
+- **Inline styling cost & Design Cost Lab (`Styling`):** Breaks down inline declarations, estimates net shared-class savings (charging class + stylesheet overhead), and includes an interactive **Design Cost Lab** comparing Styled Anchor vs. Table-Cell Padding vs. VML + HTML button weight at scale.
+- **Link repetition (`Links`):** Groups links by normalized destination URL while protecting unsubscribe/preference links, Outlook fallback branches, and cross-block CTAs.
+- **Client simulations + Real-client test pack:** Browser-based approximations for **Gmail** (102 KiB source clipping, >16 KiB `<style>` drop, blocked SVG/base64) and **Classic Windows Outlook** (MSO conditionals, VML buttons, unsupported CSS), paired with a **Real-client test** seed-inbox checklist and exact-size synthetic fixtures (`90`, `101`, `103`, `115 KiB`).
+- **200-tip Email Design Library (`Learn`):** Searchable, topic-filtered library with local progress tracking.
 
-Instead of deleting real copy or products, `email-unclip` helps you remove invisible weight and negative space first.
+## Honest limitations
+- **Simulations are approximations, not certification:** Gmail and Classic Outlook modes run in your browser, not inside Gmail or Microsoft Word's rendering engine. Always test real sends through your ESP to authorized seed inboxes before launching a campaign.
+- **Conservative by design:** Risky CSS and metadata edits are automatically withheld when dynamic ESP templating (`{{`, `{%`, `*|`, `%%`, `mc:edit`, `pardot-region`), `<script>`, external CSS imports, or entity-encoded classes are detected. No links, images, spacers, or visible sections are deleted automatically.
 
-## Key Features
-- **Reactive Bear Advisor & 1-Click Safe Cleanup:** Instantly measures raw UTF-8 byte weight against Gmail's 102 KB clip line, checks unsubscribe placement, and trims safe invisible clutter + empty gaps without losing a single visible word.
-- **Weight & Space Hierarchy (`File Details`):** Drill into **Biggest space**, **Invisible clutter**, **Empty space**, and **Email sections** (ranked heaviest to lightest). Click any pale-yellow empty gap directly on the live preview to remove it (with instant `Undo`).
-- **Safe Comment & Base64 Handling:** Uses a DOM `TreeWalker` so Stripo/HubSpot/MJML `<!--[if !mso]><!-->` wrappers are never swallowed, and lets you paste real hosted ESP image URLs when swapping embedded Base64 blobs.
-- **Dedicated `Test it` Tab (Right Pane):**
-  - **Gmail Simulation:** Clips raw HTML at exact byte `104,448` (`[Message clipped] View entire message`), enforces Gmail's `16 KB` `<style>` drop limit, and flags blocked `<svg>` and Base64 graphics.
-  - **Classic Windows Outlook (Word Engine) Simulation:** Runs `<!--[if mso]>` conditionals, hides `<!--[if !mso]>`, transpiles VML `<v:roundrect>` buttons, collapses bare `<a>` button padding, strips `@media`/gradients/web fonts, reveals `display:none` leaks missing `mso-hide:all`, and highlights images missing HTML `width="..."`.
-  - **Before / After Diff:** Compare Original vs. After your cuts in **Side-by-Side (fit)** or **Full-Size Flip** mode.
-- **Guided Email Learning Studio:** 200 research-backed email rules organized into 8 bite-sized topic tracks + a live walkthrough of issues spotted in your current email, with saved mastery progress and honest distinctions between automated HTML checks (49 rules) and manual best practices.
-- **100% Browser-Local Privacy:** Zero backend, zero uploads, zero external API calls, zero paywalls. Your campaign HTML never leaves your browser.
-
-## Run Locally
-Open `index.html` directly in any modern browser or serve the directory locally:
+## Run locally
+Open `index.html` directly, or serve this folder locally:
 
 ```bash
-python3 -m http.server 8770
+python3 -m http.server 8000
 ```
 
-Built by [Elena Ariadna Dragolici](https://dragolicielena.github.io) · Open-source under MIT.
+## Automated tests
+Install Playwright with Chromium (`pip install playwright && playwright install chromium`), then run:
+
+```bash
+python3 tests/regression.py
+python3 tests/recommendations.py
+```
+
+Optional full-browser audit against six real public templates (Cerberus Hybrid/Responsive/Fluid, Mailgun Alert/Billing, and Mailchimp 2-column):
+
+```bash
+python3 tests/public_templates.py
+```
+
+See [tests/public-corpus-audit.md](./tests/public-corpus-audit.md) for the recorded public template source audit.
+
+## License
+MIT (see [LICENSE](./LICENSE)).
